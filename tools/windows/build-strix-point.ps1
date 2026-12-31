@@ -113,5 +113,5 @@ foreach ($f in Get-ChildItem $out -Recurse -File) {
 }
 $zip = "$Work\$name.zip"; if (Test-Path $zip) { Remove-Item $zip }
 Run 'zip' { tar.exe -a -cf $zip -C $Work $name }
-$sum = (Get-FileHash $zip).Hash.ToLower(); "$sum  $name.zip" | Set-Content -Encoding ascii "$zip.sha256"
+$sum = (Get-FileHash $zip).Hash.ToLower(); [IO.File]::WriteAllText("$zip.sha256", "$sum  $name.zip`n")   # one LF, so shasum -c reads it too
 Write-Host "$(Get-Date -Format HH:mm:ss) done: $zip ($([int]((Get-Item $zip).Length / 1MB)) MB) sha256 $sum"
