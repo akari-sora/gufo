@@ -1,3 +1,9 @@
+> **Fork for Windows on Strix Point.** [Gufo](https://github.com/gufo-org/gufo) built for the Radeon 890M and 880M
+> (`gfx1150`), which the official Windows ZIP does not cover: a
+> [ready ZIP](https://github.com/akari-sora/gufo/releases), a build script, a memory setting for 64 GiB machines and
+> measured numbers, all on [one page](docs/install/windows-strix-point.md). Everything else is upstream's work; report
+> problems with this package here, not there.
+
 # Gufo: The ***Open Source*** AMD Ryzen AI engine
 
 <p align="center">

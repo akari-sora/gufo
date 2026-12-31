@@ -28,6 +28,7 @@ machine's memory.
    - [Build from source](source.md): CMake with Nix or your distribution's
      libraries.
    - [Windows](windows.md): the release ZIP, a development target.
+   - [Windows on Strix Point](windows-strix-point.md): ZIP and build script for `gfx1150`.
 3. [Install a model](../models/README.md#model-files) after `gufo diagnose`
    reports a working setup.
 4. [Upgrade and uninstall](upgrade.md) when a new release comes out, or to
