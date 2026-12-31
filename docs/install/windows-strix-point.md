@@ -85,6 +85,11 @@ the limit is set, so set it only while the model answers.
 - Windows 11 25H2 can [lose kernel memory over days](https://learn.microsoft.com/en-us/answers/questions/5966064/windows-11-25h2-kernel-pool-leak-fmfn-and-file-all).
   Here the kernel pools held 12 GB after 11 days and 1.8 GB after a restart, which is the only cure so far. Look at "Paged
   pool" and "Non-paged pool" in Task Manager, Performance, Memory.
+- `--cache-disk` keeps conversations in tens of thousands of small files. With two busy sessions Windows Defender spent 0.6
+  to 1.4 processor cores on them, and the SSD took 9 to 28 MB per second. With `--cache-ram-bytes 8589934592
+  --cache-ram-reserve-bytes 6442450944` and no `--cache-disk`, Defender used 0.04 cores, nothing was written, and later
+  turns of three 57,000-token conversations took 1.6 s instead of 2 to 3 s. After a restart of the server, conversations
+  are read anew.
 - WSL keeps up to half of the RAM. `memory=12GB` under `[wsl2]` in `%UserProfile%\.wslconfig` limits it.
 
 ### Files from other converters
