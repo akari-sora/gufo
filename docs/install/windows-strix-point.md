@@ -119,3 +119,7 @@ loadable as above):
 No clock limit; two other processor cores were busy while Gufo was measured. llama.cpp: median of five runs. Gufo: one to two runs, so read differences under 10 % as noise. Two 60,000-token
 prompts at once were read at 750 to 810 tokens per second. After a prompt of 12,000 tokens the next turn read 17 new
 tokens and answered in 0.4 s.
+
+Recorded later that day, after a restart and with fewer programs running: llama.cpp read the 2K prompt at 268 and wrote code
+at 26 tokens per second, Gufo at 697 and 53, and with the processor limited to 2.0 GHz at 971 and 63. The
+[recordings](../media/windows-strix-point/README.md) replay both engines at their real speed.
