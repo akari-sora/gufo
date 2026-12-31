@@ -50,6 +50,42 @@ little else, lower it for Gufo:
 $env:GUFO_HOST_MARGIN_MIB = '2560'    # default 5632, at least 1024
 ```
 
+### Give the graphics chip more of the power budget
+
+Processor and graphics chip share one power budget, 30 W on the machine below, and the model alone uses all of it. Every
+watt that a busy program or a processor core at 5 GHz takes makes the model slower. A lower clock limit for the processor
+costs Gufo nothing: its threads mostly wait for the graphics chip.
+
+```powershell
+foreach ($n in 'PROCFREQMAX', 'PROCFREQMAX1') { powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR $n 2000 }
+powercfg /setactive SCHEME_CURRENT    # MHz, on mains power; the same with 0 removes the limit
+```
+
+Measured with two other busy processor cores in the background, the same prompts for every row, two rounds each, tokens
+per second. The package drew 29 W in all of them:
+
+| Highest processor clock | Reading 4K prompts | Writing code | Writing chat |
+| --- | ---: | ---: | ---: |
+| no limit | 797 | 50 | 31 |
+| 2.8 GHz | 861 | 56 | 35 |
+| 2.4 GHz | 944 | 58 | 34 |
+| 2.0 GHz | 1,006 | 57 | 35 |
+| 1.6 GHz | 1,013 | 55 | 35 |
+
+Without the background work the limit still helped: 2.4 GHz raised reading from 962 to 1,096. Efficiency mode (EcoQoS) or
+the small cores for `gufo.exe` alone changed nothing, because other programs take the power. The desktop is slower while
+the limit is set, so set it only while the model answers.
+
+### Memory that Windows itself holds
+
+- On Copilot+ PCs the service `WSAIFabricSvc` loads Microsoft's own language model a few minutes after each start and
+  kept 2.4 GB of graphics memory. If you do not use those features:
+  `Stop-Service WSAIFabricSvc -Force; Set-Service WSAIFabricSvc -StartupType Disabled` (as administrator).
+- Windows 11 25H2 can [lose kernel memory over days](https://learn.microsoft.com/en-us/answers/questions/5966064/windows-11-25h2-kernel-pool-leak-fmfn-and-file-all).
+  Here the kernel pools held 12 GB after 11 days and 1.8 GB after a restart, which is the only cure so far. Look at "Paged
+  pool" and "Non-paged pool" in Task Manager, Performance, Memory.
+- WSL keeps up to half of the RAM. `memory=12GB` under `[wsl2]` in `%UserProfile%\.wslconfig` limits it.
+
 ### Files from other converters
 
 Gufo reads Q4_K only for the routed experts, so a plain llama.cpp `Q4_K_M` of this model does not load, while Unsloth's
@@ -79,6 +115,6 @@ loadable as above):
 | Writing chat, two users, each | | 28 |
 | First token, 2K prompt | about 9 s | 2.9 s |
 
-llama.cpp: median of five runs. Gufo: one to two runs, so read differences under 10 % as noise. Two 60,000-token
+No clock limit; two other processor cores were busy while Gufo was measured. llama.cpp: median of five runs. Gufo: one to two runs, so read differences under 10 % as noise. Two 60,000-token
 prompts at once were read at 750 to 810 tokens per second. After a prompt of 12,000 tokens the next turn read 17 new
 tokens and answered in 0.4 s.
