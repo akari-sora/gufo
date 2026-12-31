@@ -73,9 +73,9 @@ per second. The package drew 29 W in all of them:
 | 2.0 GHz | 1,006 | 57 | 35 |
 | 1.6 GHz | 1,013 | 55 | 35 |
 
-Without the background work the limit still helped: 2.4 GHz raised reading from 962 to 1,096. Efficiency mode (EcoQoS) or
-the small cores for `gufo.exe` alone changed nothing, because other programs take the power. The desktop is slower while
-the limit is set, so set it only while the model answers.
+Without the background work the limit still helped: 2.0 GHz raised reading a 2K prompt from 963 to 1,113. Efficiency
+mode (EcoQoS) or the small cores for `gufo.exe` alone changed nothing, because other programs take the power. The
+desktop is slower while the limit is set, so set it only while the model answers.
 
 ### Memory that Windows itself holds
 
@@ -128,3 +128,30 @@ tokens and answered in 0.4 s.
 Recorded later that day, after a restart and with fewer programs running: llama.cpp read the 2K prompt at 268 and wrote code
 at 26 tokens per second, Gufo at 697 and 53, and with the processor limited to 2.0 GHz at 971 and 63. The
 [recordings](../media/windows-strix-point/README.md) replay both engines at their real speed.
+
+### `gufo bench`, to compare with other projects
+
+The figures above are answers through the server. Other projects mostly publish raw speed, so here is the same command for
+this build: `gufo bench -p … -r 2`, processor limited to 2.0 GHz, 29 W for the whole package, no other work on the
+machine, January 1, 2027. Tokens per second:
+
+| Prompt length | 1K | 2K | 4K | 8K | 16K | 32K |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Reading, no drafter | 1,037 | 1,113 | 1,113 | 1,055 | 1,024 | |
+| Reading, DFlash2 loaded | 998 | 1,088 | 1,106 | 1,059 | 1,018 | 983 |
+
+Without the clock limit it read 963 at 2K and 937 at 8K. The 2K and 8K figures are the mean of two runs of each setting,
+interleaved, after a discarded one; the other lengths are one run. An earlier single run with DFlash2 read 8K at 934, which
+did not repeat. Writing 128 tokens of the benchmark's own text: 25 without a drafter, 32 to 33 with DFlash2. Real answers
+draft better, see above.
+
+What others report for Qwen4-35B-A3B on the same chip, in their own words and on their own machines:
+
+| Project | Model file | Reading | Writing |
+| --- | --- | --- | --- |
+| [Strycast](https://github.com/slimsami/strycast#strix-point-gfx1150), Linux, graphics chip | UD-Q4_K_XL | 1,049 at 2K, 1,027 at 8K | 21 without, 29 with a drafter |
+| [FastFlowLM](https://github.com/ROCm/FastFlowLM/pull/1686), Linux, NPU | its own format (Q4NX) | 1,075 at 1K, **1,350 at 2K**, 1,101 at 4K | 23 to 30 with DFlash2 |
+| [shifter-gfx11](https://github.com/noguerol/shifter-gfx11), Linux, graphics chip, 35 W | 2.5 bits per expert weight on average | 975 at 4K, 1,062 at 16K | 65 code, 55 prose |
+
+By these figures the NPU reads a 2K prompt about 0.4 s sooner than this build, and an answer of a few dozen tokens makes up
+for it. Memory speed, power limit, model file and version differ between the rows: they show the class, not a ranking.
