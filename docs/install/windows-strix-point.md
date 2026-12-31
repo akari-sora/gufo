@@ -7,7 +7,8 @@ support that chip already; a Windows package only needs AMD's `gfx1150` SDK.
 ## Get it
 
 **ZIP.** The [releases of this fork](https://github.com/akari-sora/gufo/releases) hold
-`gufo-vX.Y.Z-windows-x86_64-gfx1150.zip` and its sha256. Extract the whole ZIP and keep `gufo.exe` beside its DLLs and
+`gufo-vX.Y.Z-g<commit>-windows-x86_64-gfx1150.zip` and its sha256. The commit is the one of this fork it was built from,
+a few upstream changes after the release of that number. Extract the whole ZIP and keep `gufo.exe` beside its DLLs and
 kernel folders. It contains one model extension, Qwen4-35B-A3B; no model file is included.
 
 ```powershell
@@ -21,9 +22,11 @@ kernel folders. It contains one model extension, Qwen4-35B-A3B; no model file is
 powershell -ExecutionPolicy Bypass -File tools\windows\build-strix-point.ps1 -Work D:\gufo-build
 ```
 
-The script fetches AMD's SDK, XRT and vcpkg, checks each archive by sha256, compiles and writes the same ZIP. The
-compile took 15 minutes with three jobs on an HX 370; the first run also builds vcpkg's libraries. `-Extensions "*"`
-builds every model.
+The script fetches AMD's SDK and XRT and checks both by sha256, takes one fixed commit of vcpkg, compiles and writes
+the same ZIP. Compilers write source paths into the program, so choose short folders without your name in them, and
+without spaces; the script stops when the ZIP would contain your Windows account or computer name. The compile took 15
+minutes with three jobs on an HX 370; the first run also builds vcpkg's libraries. `-Extensions "*"` builds every
+model.
 
 ## Run
 
@@ -50,7 +53,7 @@ $env:GUFO_HOST_MARGIN_MIB = '2560'    # default 5632, at least 1024
 ### Files from other converters
 
 Gufo reads Q4_K only for the routed experts, so a plain llama.cpp `Q4_K_M` of this model does not load, while Unsloth's
-`UD-Q4_K_XL` layout does. A `Q4_K_M` file can be made loadable without changing the model:
+`UD-Q4_K_XL` layout does. A `Q4_K_M` file can be made loadable without changing its experts:
 
 ```sh
 python tools/models/qwen4_35b_a3b/regrade_q4km.py model-Q4_K_M.gguf https://huggingface.co/<publisher>/<repo>/resolve/<commit>/model-Q8_0.gguf model-gufo.gguf
@@ -76,5 +79,6 @@ loadable as above):
 | Writing chat, two users, each | | 28 |
 | First token, 2K prompt | about 9 s | 2.9 s |
 
-llama.cpp: median of five runs. Gufo: one to two runs, so read differences under 10 % as noise. Two 60,000-token prompts at once were read at 750 to 810 tokens
-per second. After a prompt of 12,000 tokens the next turn read 17 new tokens and answered in 0.4 s.
+llama.cpp: median of five runs. Gufo: one to two runs, so read differences under 10 % as noise. Two 60,000-token
+prompts at once were read at 750 to 810 tokens per second. After a prompt of 12,000 tokens the next turn read 17 new
+tokens and answered in 0.4 s.

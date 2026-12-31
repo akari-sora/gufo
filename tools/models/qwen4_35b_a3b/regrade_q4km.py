@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Make a llama.cpp Q4_K_M file of Qwen4-35B-A3B loadable by Gufo without changing the model.
+"""Make a llama.cpp Q4_K_M file of Qwen4-35B-A3B loadable by Gufo without changing its experts.
 
 Gufo's kernels read Q4_K only for the routed experts. Every other quantized layer is taken from the publisher's own Q8_0 file
 of the same model (higher precision, 2.6 GB fetched by byte range). The n-gram table, the Q6_K experts and all BF16/F32 layers
 stay byte for byte what they were. The experts' Q4_K down projections are stored as Q5_K: the same scales, the same codes and a
-fifth bit of zero, so every weight keeps its exact value; Gufo's fast prompt kernel has no Q4_K variant. Standard library only.  usage: regrade_q4km.py Q4_FILE Q8_URL OUT_FILE"""
+fifth bit of zero, so every weight keeps its exact value; Gufo's fast prompt kernel has no Q4_K variant.
+Take both files from one publisher and one revision: the comparison finds another model, but not a close variant that left
+the unquantized layers as they were. Standard library only.  usage: regrade_q4km.py Q4_FILE Q8_URL OUT_FILE"""
 import concurrent.futures as cf, hashlib, json, os, re, struct, subprocess, sys, tempfile
 BLOCK = {0: (1, 4), 1: (1, 2), 6: (32, 22), 8: (32, 34), 12: (256, 144), 13: (256, 176), 14: (256, 210), 30: (1, 2)}  # ggml type: (values, bytes)
 FIXED = {4: 4, 5: 4, 6: 4, 0: 1, 1: 1, 2: 2, 3: 2, 7: 1, 10: 8, 11: 8, 12: 8}
@@ -82,6 +84,8 @@ def main(src, url, out):
             break
         except struct.error:
             pass
+    else:
+        sys.exit("the header of the Q8_0 file is larger than 64 MiB")
     q8 = {t[0]: t for t in t8}
     if [(t[0], t[1]) for t in ts] != [(t[0], t[1]) for t in t8]:
         sys.exit("the two files do not hold the same layers")
@@ -97,15 +101,22 @@ def main(src, url, out):
         with open(path(t[0]), "wb") as g:
             for a in range(0, x[4], 32 << 20):
                 g.write(fetch(url, base8 + x[3] + a, min(32 << 20, x[4] - a)))
-    with cf.ThreadPoolExecutor(8) as ex:
-        list(ex.map(get, take))
-    # proof that both files hold the same model: a BF16 and an F32 layer have to be equal byte for byte
-    same = [t for t in ts if t[2] in (0, 30) and t[4] > 100000][:: 40]
-    for t in same:
+    # Do both files hold the same model? Every small unquantized layer and each 40th large one have to be equal byte for byte.
+    plain = [t for t in ts if t[2] in (0, 1, 30) and t[0] != "per_layer_token_embd.weight"]
+    same = [t for t in plain if t[4] <= 1 << 20] + [t for t in plain if t[4] > 1 << 20][::40]
+    if not same:
+        sys.exit("no unquantized layer to compare: cannot tell whether both files hold the same model")
+
+    def equal(t):
         x = q8[t[0]]
-        f.seek(base + t[3])
-        if x[2] != t[2] or fetch(url, base8 + x[3], t[4]) != f.read(t[4]):
-            sys.exit(f"{t[0]} differs: not the same model")
+        with open(src, "rb") as g:
+            g.seek(base + t[3])
+            return x[2] == t[2] and all(fetch(url, base8 + x[3] + a, n) == g.read(n) for a in range(0, t[4], 32 << 20) for n in [min(32 << 20, t[4] - a)])
+    with cf.ThreadPoolExecutor(8) as ex:
+        for t, ok in zip(same, ex.map(equal, same)):
+            if not ok:
+                sys.exit(f"{t[0]} differs: not the same model")
+        list(ex.map(get, take))
     names, off, infos = {t[0] for t in take}, 0, b""
     wide = {t[0] for t in ts if t[2] == 12 and "ffn_down_exps" in t[0]}
     for t in ts:
