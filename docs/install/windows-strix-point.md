@@ -54,7 +54,8 @@ $env:GUFO_HOST_MARGIN_MIB = '2560'    # default 5632, at least 1024
 
 Processor and graphics chip share one power budget, 30 W on the machine below, and the model alone uses all of it. Every
 watt that a busy program or a processor core at 5 GHz takes makes the model slower. A lower clock limit for the processor
-costs Gufo nothing: its threads mostly wait for the graphics chip.
+costs Gufo nothing: its threads mostly wait for the graphics chip. Two busy cores without a limit drew 27 W here before
+any model was loaded.
 
 ```powershell
 foreach ($n in 'PROCFREQMAX', 'PROCFREQMAX1') { powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR $n 2000 }
