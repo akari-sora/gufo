@@ -150,8 +150,14 @@ What others report for Qwen4-35B-A3B on the same chip, in their own words and on
 | Project | Model file | Reading | Writing |
 | --- | --- | --- | --- |
 | [Strycast](https://github.com/slimsami/strycast#strix-point-gfx1150), Linux, graphics chip | UD-Q4_K_XL | 1,049 at 2K, 1,027 at 8K | 21 without, 29 with a drafter |
-| [FastFlowLM](https://github.com/ROCm/FastFlowLM/pull/1686), Linux, NPU | its own format (Q4NX) | 1,075 at 1K, **1,350 at 2K**, 1,101 at 4K | 23 to 30 with DFlash2 |
+| Loom 0.3.0 packages, Linux, graphics chip: [with DFlash2](https://huggingface.co/tektyman/Qwen4-35B-A3B-DFlash2-Loom-890M), [with MTP](https://huggingface.co/tektyman/Qwen4-35B-A3B-Loom-890M) | Q4_K_M | 1,039 at 1K, 1,123 at 2K, 1,178 at 8K, 1,129 at 16K, 1,090 at 32K, timed by the client | an essay: 34 with DFlash2, 44 with MTP |
+| [FastFlowLM](https://github.com/ROCm/FastFlowLM/pull/1686), Linux, NPU of an HX 370 | its own format (Q4NX) | 1,075 at 1K, **1,350 at 2K**, 1,101 at 4K | 23 to 30 with DFlash2 |
 | [shifter-gfx11](https://github.com/noguerol/shifter-gfx11), Linux, graphics chip, 35 W | 2.5 bits per expert weight on average | 975 at 4K, 1,062 at 16K | 65 code, 55 prose |
 
-By these figures the NPU reads a 2K prompt about 0.4 s sooner than this build, and an answer of a few dozen tokens makes up
-for it. Memory speed, power limit, model file and version differ between the rows: they show the class, not a ranking.
+On the graphics chip, Loom and this build read a 2K prompt about equally fast (1,123 timed by the client, 1,113 by the
+engine); at 8K Loom is 11 % faster. With MTP it also writes ordinary text a little faster than this build does with
+DFlash2 (36 to 43 in chat). This build leads in writing code: with 4-bit weights we found no higher published figure on
+this chip than its 63 tokens per second; shifter's 65 comes from a much smaller file and 35 W. The NPU reads a 2K prompt
+about 0.4 s sooner than this build, and an answer of a few dozen tokens makes up for it. That row is the linked pull
+request's HX 370; other published FastFlowLM figures come from a larger chip, the Ryzen AI Max+ 395. Memory speed, power
+limit, model file and version differ between the rows: they show the class, not a ranking.
