@@ -1,6 +1,7 @@
 #include "src/platform/os/mapped_file.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstring>
 #include <limits>
@@ -420,6 +421,33 @@ bool RawMappedFile::CopyOut(void* output, std::size_t offset,
 #else
   std::memcpy(output, source, bytes);
   return true;
+#endif
+}
+
+void RawMappedFile::Prefetch(std::span<const std::size_t> offsets,
+                             std::size_t bytes) const noexcept {
+#if defined(_WIN32)
+  if (data == nullptr || bytes == 0 || bytes > size)
+    return;
+  std::array<WIN32_MEMORY_RANGE_ENTRY, 64> entries;
+  std::size_t count = 0;
+  const auto flush = [&] {
+    if (count != 0)
+      (void)PrefetchVirtualMemory(GetCurrentProcess(), count, entries.data(),
+                                  0);
+    count = 0;
+  };
+  for (const std::size_t offset : offsets) {
+    if (offset > size - bytes)
+      continue;
+    entries[count++] = {static_cast<std::uint8_t*>(data) + offset, bytes};
+    if (count == entries.size())
+      flush();
+  }
+  flush();
+#else
+  (void)offsets;
+  (void)bytes;
 #endif
 }
 

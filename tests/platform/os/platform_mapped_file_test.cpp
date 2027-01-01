@@ -137,6 +137,12 @@ int main() {
 #if defined(_WIN32)
       CHECK(view.OpenRandomRange(wide_handle, offset, page));
       CHECK(view.size == page);
+      // One call for more ranges than a batch holds, one of them outside.
+      std::vector<std::size_t> starts(70);
+      for (std::size_t i = 0; i < starts.size(); ++i)
+        starts[i] = i * 50;
+      starts.push_back(page);
+      view.Prefetch(starts, out.size());
       CHECK(view.CopyOut(out.data(), page - out.size(), out.size()));
       CHECK(std::equal(out.begin(), out.end(),
                        wide.begin() + offset + page - out.size()));

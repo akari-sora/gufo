@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 
 namespace gufo::platform {
@@ -106,6 +107,12 @@ struct RawMappedFile {
   /// such a page ends the process.
   bool CopyOut(void* output, std::size_t offset,
                std::size_t bytes) const noexcept;
+  /// Asks the OS to bring in the pages of `bytes` at each of `offsets` with one
+  /// call, as a queue of single-page reads. A page touch of a view the OS has
+  /// not cached reads a 64 KiB cluster on Windows, one at a time per thread.
+  /// Best effort: the copy that follows still reads what is missing.
+  void Prefetch(std::span<const std::size_t> offsets,
+                std::size_t bytes) const noexcept;
   void Close() noexcept;
 };
 
