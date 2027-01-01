@@ -149,6 +149,16 @@ int main() {
       CHECK(view.data == nullptr);
     }
     CHECK(!view.CopyOut(out.data(), 0, 1));
+#if defined(_WIN32)
+    // A page that cannot be read fails the copy, not the process. Windows never
+    // maps the first 64 KiB of the address space.
+    view.data = reinterpret_cast<void*>(std::uintptr_t{0x1000});
+    view.size = page;
+    CHECK(!view.CopyOut(out.data(), 0, out.size()));
+    CHECK(!view.CopyOut(out.data(), 5, 1));
+    view.data = nullptr;
+    view.size = 0;
+#endif
     CHECK(!view.OpenRandomRange(wide_handle, 0, 0));
     CHECK(!view.OpenRandomRange(platform::kInvalidFile, 0, page));
     platform::CloseFile(wide_handle);

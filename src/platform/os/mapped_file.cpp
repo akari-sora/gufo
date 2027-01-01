@@ -388,10 +388,17 @@ bool RawMappedFile::OpenRandomRange(PlatformFile file, std::uint64_t offset,
 
 #if defined(_WIN32)
 namespace {
+// Clang guards calls inside __try, not the loads of an inlined memcpy: the copy
+// stays a call of its own.
+__declspec(noinline) void CopyBytes(void* output, const void* source,
+                                    std::size_t bytes) {
+  std::memcpy(output, source, bytes);
+}
+
 // SEH needs a function without C++ objects to unwind.
 bool CopyGuarded(void* output, const void* source, std::size_t bytes) noexcept {
   __try {
-    std::memcpy(output, source, bytes);
+    CopyBytes(output, source, bytes);
   } __except (GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ||
                       GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION
                   ? EXCEPTION_EXECUTE_HANDLER
