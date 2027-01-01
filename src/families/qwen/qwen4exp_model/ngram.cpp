@@ -530,7 +530,25 @@ void NgramTable::Worker() {
     next_job_ += count;
     lock.unlock();
     bool ok = true;
-    for (std::size_t i = 0; i < count; ++i) {
+    std::size_t missing = count;
+    if (view_.data != nullptr) {
+      // Rows of earlier prompts come from the row cache; the pages of the rest
+      // are asked for together, before the copies below touch them.
+      std::array<std::size_t, kViewBatch> offsets;
+      missing = 0;
+      for (std::size_t i = 0; i < count; ++i) {
+        const Job job = batch[i];
+        if (ReadCached(job.row, job.dst)) {
+          if (job.owner != nullptr)
+            job.owner->cache_hits_.fetch_add(1, std::memory_order_relaxed);
+          continue;
+        }
+        offsets[missing] = static_cast<std::size_t>(job.row) * row_bytes_;
+        batch[missing++] = job;
+      }
+      view_.Prefetch(std::span(offsets).first(missing), row_bytes_);
+    }
+    for (std::size_t i = 0; i < missing; ++i) {
       ok = ReadOne(batch[i].row, batch[i].dst, buf, batch[i].owner) && ok;
     }
     lock.lock();
