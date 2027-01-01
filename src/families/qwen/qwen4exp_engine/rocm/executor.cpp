@@ -680,11 +680,13 @@ void Executor::SetWidths(const Options& options, std::string* error_msg) {
 void Executor::SetRoutes(const Options& options) {
   int device;
   hipDeviceProp_t properties;
-  halo_wave32_ = hipGetDevice(&device) == hipSuccess &&
-                 hipGetDeviceProperties(&properties, device) == hipSuccess &&
-                 properties.warpSize == 32 &&
-                 gufo::hip::IsStrixHalo(properties.gcnArchName);
-  halo_mtp_ = halo_wave32_ && speculative();
+  rdna35_wave32_ = hipGetDevice(&device) == hipSuccess &&
+                   hipGetDeviceProperties(&properties, device) == hipSuccess &&
+                   properties.warpSize == 32 &&
+                   gufo::hip::IsRdna35(properties.gcnArchName);
+  halo_wave32_ =
+      rdna35_wave32_ && gufo::hip::IsStrixHalo(properties.gcnArchName);
+  direct_mtp_ = rdna35_wave32_ && speculative();
   // An extension's stages may read the recurrent state themselves.
   default_stages_ =
       options.stages == nullptr ||
@@ -1065,7 +1067,7 @@ std::unique_ptr<Executor> Executor::Create(const DeviceModel& model,
     static fn::Stages gguf_stages;
     e->stages_ = options.stages != nullptr ? options.stages : &gguf_stages;
     e->lazy_rollback_ = e->default_stages_;
-    if (e->halo_mtp_ && e->default_stages_ && model.has_mtp() &&
+    if (e->direct_mtp_ && e->default_stages_ && model.has_mtp() &&
         c.vocab_size == 248320) {
       // GreedyMtpPredictions handles at most seven drafts per call.
       void* mapped = nullptr;
@@ -1078,7 +1080,7 @@ std::unique_ptr<Executor> Executor::Create(const DeviceModel& model,
         return nullptr;
       e->greedy_mapped_ = static_cast<ArgmaxCandidate*>(mapped);
     }
-    if (e->halo_mtp_ && e->default_stages_ && model.has_mtp() &&
+    if (e->direct_mtp_ && e->default_stages_ && model.has_mtp() &&
         model.tp_world_size() == 1 && c.hc_count == 4 &&
         model.token_embd().type == GgmlType::kQ8_0 &&
         !model.token_embd().format_state) {
@@ -2087,7 +2089,7 @@ Executor::SessionStateLayout Executor::DeclareSessionState(
   if (options_.text_lora)
     layout.lora_scratch = state.Fixed(kPackedLoraFloats * sizeof(float));
   if (mode == core::SessionMode::kSpeculative) {
-    if (halo_mtp_ && default_stages_ && has_mtp() &&
+    if (direct_mtp_ && default_stages_ && has_mtp() &&
         model_->tp_world_size() == 1 && c.vocab_size == 248320) {
       const auto& head = model_->output_q6k();
       const bool direct = !head.empty() && head.cols == c.hidden_size &&

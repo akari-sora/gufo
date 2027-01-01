@@ -33,13 +33,24 @@ struct RasterTile {
 /// was up to a third slower on the small matrices. The larger matrices keep
 /// one group below 4,096 tokens: 1,024-token groups slowed Qwen4 prefill by
 /// up to 2 % at 1,536 to 3,072 tokens.
-__host__ __device__ __forceinline__ unsigned RasterGroupTokens(
-    std::size_t batch, std::size_t m, std::size_t k, unsigned block_bytes) {
+///
+/// gfx1150 has no cache behind its 2 MiB L2, so its groups are narrower and a
+/// group's activations stay in L2 at every prompt width: 128 tokens up to
+/// 8 MiB, 512 above (Qwen4-35B-A3B, 2,048 tokens: +1.6 % and +1.1 %; equal
+/// at 8,192).
+__device__ __forceinline__ unsigned RasterGroupTokens(std::size_t batch,
+                                                      std::size_t m,
+                                                      std::size_t k,
+                                                      unsigned block_bytes) {
+#ifdef __gfx1150__
+  return m * (k / 32) * block_bytes <= (std::size_t{8} << 20) ? 128U : 512U;
+#else
   if (m * (k / 32) * block_bytes <= (std::size_t{8} << 20))
     return 256U;
   if (block_bytes == 64 && m * (k / 32) * block_bytes > (std::size_t{24} << 20))
     return 4096U;
   return batch >= 4096 ? 1024U : 4096U;
+#endif
 }
 
 template<int BN>

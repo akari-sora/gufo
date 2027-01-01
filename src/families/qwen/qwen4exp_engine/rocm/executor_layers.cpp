@@ -1570,7 +1570,7 @@ bool Executor::DefaultLinearAttention(const DeviceLayer& l,
       // No intervening stage may update either the input or the gates.
       const auto& ab = l.ssm_alpha_beta;
       const bool split =
-          halo_wave32_ && default_stages_ && n_tokens >= 2 && n_tokens <= 8 &&
+          rdna35_wave32_ && default_stages_ && n_tokens >= 2 && n_tokens <= 8 &&
           !MatrixRows(n_tokens) && gdn_fused_state_ && !checkpoint.count &&
           c.ssm_conv_kernel == 4 && heads.ssm_k == 16 && heads.ssm_v == 32 &&
           heads.ssm_dim == 128 && w.rows == channels + heads.SsmValueDim() &&
@@ -1848,7 +1848,7 @@ bool Executor::DefaultAttention(
                        !side_pending_ && !step_reader_.active();
   // Require producer-written Q8_1 rows so neither branch stages x. Honor
   // the same graph/runtime exclusions as shared-expert overlap.
-  const bool side_qkv = overlap && !prefill_phase && halo_wave32_ &&
+  const bool side_qkv = overlap && !prefill_phase && rdna35_wave32_ &&
                         default_stages_ && !pass_lora_ &&
                         checkpoints.count == 0 && !l.attn_qkv.empty() &&
                         !l.attn_qkv.format_state &&
@@ -1896,7 +1896,7 @@ bool Executor::DefaultAttention(
       // Before sparse selection begins, produce raw keys in the QKV grid.
       // The dense pass still pools every completed block below.
       const auto& key = l.indexer_k;
-      if (!sparse && s.index_k && halo_wave32_ && default_stages_ &&
+      if (!sparse && s.index_k && rdna35_wave32_ && default_stages_ &&
           !pass_lora_ && !projections_ready && !prefill_phase &&
           checkpoints.count == 0 && n_tokens <= 8 && !MatrixRows(n_tokens) &&
           key.type == GgmlType::kBF16 && !key.format_state && !key.c12 &&
@@ -2021,7 +2021,7 @@ bool Executor::DefaultAttention(
     const auto first_query = last_only && n_tokens > 16 ? n_tokens - 16 : 0U;
     // Only a single narrow selection covers exactly the rows consumed by
     // split attention. A short tail of a deep sweep is not a narrow pass.
-    lists_ready = n_tokens <= 8 && n_tokens <= select_chunk && halo_wave32_ &&
+    lists_ready = n_tokens <= 8 && n_tokens <= select_chunk && rdna35_wave32_ &&
                   default_stages_ && !MatrixRows(n_tokens) &&
                   checkpoints.count == 0 && c.indexer_heads == 4 &&
                   c.indexer_head_dim == 128 && c.compress_ratio == 4 &&
@@ -2168,7 +2168,7 @@ bool Executor::DefaultAttention(
   // The merge then applies the output gate and writes the projection's Q8_1
   // rows itself.
   const bool merge_gate = gate_q8 && default_stages_ && kAttnSplits > 1 &&
-                          s_.attn_partials != nullptr && halo_wave32_;
+                          s_.attn_partials != nullptr && rdna35_wave32_;
   rocm::Attention(
       s_.q, s.k_cache, s.v_cache, mask, mask_words_, s_.ctx,
       split ? s_.attn_partials : nullptr, kAttnSplits, n_tokens, pos,
@@ -2341,7 +2341,7 @@ bool Executor::Moe(const DeviceLayer& l, const float* x, float* out,
   const bool group =
       !(OneExpertLaunch(l, n_tokens) && FusedDownInput(l) &&
         ReadyQ8(x, n_tokens, c.hidden_size) != nullptr) &&
-      halo_wave32_ && default_stages_ && !last_only && n_tokens >= 4 &&
+      rdna35_wave32_ && default_stages_ && !last_only && n_tokens >= 4 &&
       n_tokens <= 8 && used == 8 && c.num_experts == 256 && gate.rows == 512 &&
       gate.cols == 2048 && gate.format_state == nullptr &&
       up.format_state == nullptr && up.type == gate.type &&
@@ -2477,7 +2477,7 @@ bool Executor::Moe(const DeviceLayer& l, const float* x, float* out,
 }
 
 bool Executor::TailExpertsQ8(const DeviceLayer& l) const {
-  return halo_wave32_ && default_stages_ && FusedDownInput(l) &&
+  return rdna35_wave32_ && default_stages_ && FusedDownInput(l) &&
          l.ffn_gate_exps.type == GgmlType::kQ8_0 &&
          l.ffn_up_exps.type == GgmlType::kQ8_0 &&
          l.ffn_down_exps.type == GgmlType::kQ8_0;

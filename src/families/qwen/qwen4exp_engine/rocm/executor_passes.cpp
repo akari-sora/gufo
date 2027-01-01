@@ -425,7 +425,7 @@ bool Executor::Forward(Session& session, std::span<const std::int32_t> tokens,
     // A single layer before PLE is cheaper to enqueue directly on Halo.
     // Keep the split and pool grid: the long suffix still replays and
     // must see the same scratch layout after the prefix.
-    const bool direct_prefix = halo_mtp_ && default_stages_ && !plan &&
+    const bool direct_prefix = direct_mtp_ && default_stages_ && !plan &&
                                session.mtp_enabled_ && speculative &&
                                first_layer == 1;
     ple_started = reads_step && n == 1 && !direct_prefix;
@@ -2517,7 +2517,7 @@ bool Executor::MtpForward(Session& session,
   // One predictor layer per token. On Halo, recording a separate graph
   // for every catch-up width, head and extension costs more than issuing
   // these short passes directly, even with repeated recursive drafts.
-  const bool direct_draft = halo_mtp_ && default_stages_ && !session.lora_ &&
+  const bool direct_draft = direct_mtp_ && default_stages_ && !session.lora_ &&
                             (output.token || output.candidates);
   // Only eager, single-row drafts may bind a token-specific address. Never
   // capture a hit, or reuse a row across session changes or resets.
@@ -2608,7 +2608,7 @@ bool Executor::MtpBody(Session& session, std::uint32_t n, std::uint32_t pos,
   // own carried residual.
   // Unlike the HC mixers, this norm spans the complete HC * H row. A graph
   // must read the device index on every replay, not freeze the capture index.
-  if (halo_mtp_ && hc_dim == kMtpHiddenNormDim && !hidden_source &&
+  if (direct_mtp_ && hc_dim == kMtpHiddenNormDim && !hidden_source &&
       n <= kVecBatch) {
     MtpHiddenNorm(session.mtp_.target_hidden, session.mtp_.h,
                   &session.control_->hidden_row, l.nextn_hnorm.f32(), s_.mtp_h,
@@ -2765,8 +2765,8 @@ bool Executor::MtpBody(Session& session, std::uint32_t n, std::uint32_t pos,
   // identically on one row. Other formats still use the two-row padding
   // below.
   const bool final_experts =
-      halo_mtp_ && default_stages_ && (token || candidates) && !hidden_source &&
-      !trace && n <= kVecBatch && tail_rows == 2 &&
+      direct_mtp_ && default_stages_ && (token || candidates) &&
+      !hidden_source && !trace && n <= kVecBatch && tail_rows == 2 &&
       ((c.num_experts_used == 8 && l.ffn_gate_exps.rows == 512 &&
         l.ffn_gate_exps.type == GgmlType::kQ5_K &&
         l.ffn_down_exps.type == GgmlType::kQ5_K && FusedDownInput(l)) ||

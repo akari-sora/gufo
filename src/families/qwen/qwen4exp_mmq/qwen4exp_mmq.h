@@ -236,7 +236,7 @@ int qwen4exp_mmq_bf16_head_rows(const void* W, const float* X, int M, int K,
                                 hipStream_t stream);
 
 // The planar Q6_K output head (q6k_planar.hpp, q6k_head_screen.hip.cpp): an
-// M x 2048 Q6_K head (M >= 256 a multiple of 8, 128-byte aligned, gfx1151)
+// M x 2048 Q6_K head (M >= 256 a multiple of 8, 128-byte aligned, RDNA 3.5)
 // in its own bytes, laid out so that its screen skips the codes' lower bits.
 // 1 when this GPU takes an aligned M x K head, else 0: what a load can plan
 // with before it has the rows.
@@ -267,7 +267,7 @@ int qwen4exp_mmq_q6_Kp_head_rows_preq(const void* W, const void* X_q8, int M,
 // Gate/up of 9-128 tokens over expert groups the caller already wrote from
 // ids (RouterBatch; moe_route.hpp's layout, counters included). x_q8, when
 // set, is x quantized as quantize_row_q8_1 does it. Same results as
-// qwen4exp_mmq_moe_gated_vec. For gfx1151 Q4_K/Q5_K 512 x 2048 with eight
+// qwen4exp_mmq_moe_gated_vec. For RDNA 3.5 Q4_K/Q5_K 512 x 2048 with eight
 // slots, 4-8 tokens take RouterFused's narrow layout instead: one record
 // per slot (expert, mask per token), then a count and its anchor indices.
 int qwen4exp_mmq_moe_gated_vec_routed(int weight_type, const void* gate,
@@ -276,7 +276,7 @@ int qwen4exp_mmq_moe_gated_vec_routed(int weight_type, const void* gate,
                                       int32_t* groups, float* out, int m,
                                       int k, int tokens, int experts,
                                       int experts_used, hipStream_t stream);
-// gfx1151 Wave32, 4..8 tokens with 8 slots each, Q5_K/Q6_K 512 -> 2048.
+// RDNA 3.5 Wave32, 4..8 tokens with 8 slots each, Q5_K/Q6_K 512 -> 2048.
 // scratch: 576 bytes per slot. groups: aligned int4 array, count in x of
 // record zero, then (expert, first slot, low slot mask, high slot mask).
 int qwen4exp_mmq_moe_down_vec_masks(int weight_type, const void* W,

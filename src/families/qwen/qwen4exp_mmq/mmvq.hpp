@@ -115,7 +115,8 @@ void mul_mat_vec_moe_gated(const void* gate, const void* up, ggml_type type,
                            bool groups_ready = false,
                            qwen4exp_mmq_progress* progress = nullptr);
 
-bool is_gfx1151_wave32();
+/// Wave32 on gfx1151 or gfx1150.
+bool is_rdna35_wave32();
 
 // mul_mat_vec_q8_dispatch without a gate, bit for bit, with waves that stay for
 // the whole launch (gfx1151). False, with nothing launched, for a shape or

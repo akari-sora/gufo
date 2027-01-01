@@ -1589,8 +1589,11 @@ private:
                                            std::string* error_msg) const;
   bool allow_decode_graphs_{true};
   bool allow_decode_overlap_{true};
+  /// Wave32 on either RDNA 3.5 target. Both run the same code objects bit for
+  /// bit; what only Strix Halo has (the cache behind L2) asks `halo_wave32_`.
+  bool rdna35_wave32_{false};
   bool halo_wave32_{false};
-  bool halo_mtp_{false};
+  bool direct_mtp_{false};
   bool reduce_output_hook_{false};
   /// Rollbacks of a verification leave the recurrent state for the next
   /// decode pass to rebuild (Session::gdn_pending_); only with the GGUF

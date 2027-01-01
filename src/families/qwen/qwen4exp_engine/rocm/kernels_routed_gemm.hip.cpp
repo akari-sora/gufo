@@ -567,7 +567,7 @@ __device__ __forceinline__ const __half* RoutedInput(
 //
 // grid (ceil(m / 128), tiles): `tiles[y]` is expert | (128-token tile << 16).
 template<WeightType kType>
-__launch_bounds__(256) __global__
+__launch_bounds__(256, kTileWaves) __global__
     void RoutedDownF16Kernel(const void* __restrict__ w,
                              const __half* __restrict__ x,
                              const std::int32_t* __restrict__ tiles,
@@ -920,7 +920,7 @@ __launch_bounds__(256) __global__
 //
 // grid (ceil(m / 64), tiles): `tiles[y]` is expert | (128-token tile << 16).
 template<WeightType kType>
-__launch_bounds__(256) __global__
+__launch_bounds__(256, kTileWaves) __global__
     void RoutedPairF16Kernel(const void* __restrict__ w_gate,
                              const void* __restrict__ w_up,
                              const __half* __restrict__ x,

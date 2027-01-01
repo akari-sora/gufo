@@ -462,8 +462,7 @@ static int moe_vector_projection(int weight_type, const void* W,
       by_expert && !routes &&
       (type == GGML_TYPE_Q5_K || type == GGML_TYPE_Q6_K) && K == 512 &&
       M == 2048 && n_tokens >= 16 && n_tokens <= 64 && g_moe_down_route == -1 &&
-      ggml_hip_info().devices[dev].cc == GGML_HIP_CC_OFFSET_AMD + 0x1151 &&
-      ggml_hip_info().devices[dev].warp_size == 32;
+      is_rdna35_wave32();
   if (by_expert) {
     quantize_row_q8_1_by_expert_hip(X_f32, ids, (void*)src1_q8_1_ptr,
                                     sorted_ids, slot_of_rank, K, K,
@@ -690,11 +689,8 @@ extern "C" int qwen4exp_mmq_moe_gated_vec_routed(
                       m == 512 && k == 2048 && experts_used == 8 &&
                       (weight_type == GGML_TYPE_Q4_K ||
                        weight_type == GGML_TYPE_Q5_K);
-  if (narrow) {
-    const auto& device = ggml_hip_info().devices[ggml_hip_get_device()];
-    if (device.cc != GGML_HIP_CC_OFFSET_AMD + 0x1151 || device.warp_size != 32)
-      return -1;
-  }
+  if (narrow && !is_rdna35_wave32())
+    return -1;
   if (!groups || (tokens <= MMVQ_MAX_BATCH_SIZE && !narrow)) {
     fprintf(stderr, "qwen4exp_mmq_moe_gated_vec_routed: bad arguments\n");
     return -1;

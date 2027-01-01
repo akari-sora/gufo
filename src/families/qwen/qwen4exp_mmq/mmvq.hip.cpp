@@ -748,9 +748,11 @@ static __global__ void group_moe_down_runs(const int32_t* __restrict__ sorted_id
   runs[1 + index] = rank | (length << 16);
 }
 
-bool is_gfx1151_wave32() {
+bool is_rdna35_wave32() {
   const auto& device = ggml_hip_info().devices[ggml_hip_get_device()];
-  return device.cc == GGML_HIP_CC_OFFSET_AMD + 0x1151 && device.warp_size == 32;
+  return (device.cc == GGML_HIP_CC_OFFSET_AMD + 0x1150 ||
+          device.cc == GGML_HIP_CC_OFFSET_AMD + 0x1151) &&
+         device.warp_size == 32;
 }
 
 // Four packed bytes per word. q + 96 is in [96,159], so no carry;
@@ -1129,7 +1131,7 @@ bool mul_mat_vec_moe_down_runs_dispatch(
     if (slots < 16)
       return false;
     if (type == GGML_TYPE_Q5_K && runs_ready && rows == 2048 && slots <= 64 &&
-        input_stride == 512 / QK8_1 && is_gfx1151_wave32()) {
+        input_stride == 512 / QK8_1 && is_rdna35_wave32()) {
       constexpr int wave_rows = 4;
       constexpr int waves = 2;
       const dim3 grid(rows / (wave_rows * waves), slots);
@@ -1141,7 +1143,7 @@ bool mul_mat_vec_moe_down_runs_dispatch(
     }
     if (type == GGML_TYPE_Q5_K)
       route = (1 << 12) | (4 << 8) | (2 << 4);
-    else if (rows == 2048 && slots <= 64 && is_gfx1151_wave32())
+    else if (rows == 2048 && slots <= 64 && is_rdna35_wave32())
       route = (8 << 8) | (2 << 4);
     else
       route = (4 << 8) | (8 << 4);
@@ -1180,7 +1182,7 @@ extern "C" int qwen4exp_mmq_moe_down_vec_masks(
     int type, const void* w, const float* x, void* scratch, const int32_t* groups,
     float* out, int slots, hipStream_t stream) {
   if ((type != GGML_TYPE_Q5_K && type != GGML_TYPE_Q6_K) || slots < 32 ||
-      slots > 64 || slots % 8 != 0 || !is_gfx1151_wave32())
+      slots > 64 || slots % 8 != 0 || !is_rdna35_wave32())
     return -1;
   if (qwen4exp_mmq_quantize_q8_1(x, scratch, slots, 512, stream) != 0)
     return -2;
@@ -1629,7 +1631,7 @@ static void launch_q8(const void* weights, const void* gate, const block_q8_1* i
     }
     if constexpr (tokens == 2 || tokens == 3) {
         if (gate && k == 2048 && rows == 512 && input_stride == 64 &&
-            is_gfx1151_wave32()) {
+            is_rdna35_wave32()) {
             mul_mat_q8_gate_pair<tokens><<<rows / 2, 128, 0, stream>>>(
                 weights, gate, input, output);
             return;
@@ -2262,10 +2264,10 @@ void mul_mat_q6k_head_wmma_dispatch(const void* weights,
     mul_mat_q6k_head_chain<2, 16, 8><<<(rows + 15) / 16, 256, 0, stream>>>(
         weights, input, output, rows, input_stride);
   else if (k == kHeadChainK && tokens == 3 &&
-           input_stride == kHeadChainK / QK8_1 && is_gfx1151_wave32())
+           input_stride == kHeadChainK / QK8_1 && is_rdna35_wave32())
     mul_mat_q6k_head_chain<3, 8, 4><<<(rows + 7) / 8, 128, 0, stream>>>(
         weights, input, output, rows, input_stride);
-  else if (tokens <= 16 && k == kHeadChainK && is_gfx1151_wave32())
+  else if (tokens <= 16 && k == kHeadChainK && is_rdna35_wave32())
     mul_mat_q6k_head_wave<<<(rows + 15) / 16, 32, 0, stream>>>(
         weights, input, output, k, rows, input_stride, tokens);
   else if (tokens <= 16)
@@ -2609,7 +2611,7 @@ void mul_mat_vec_q4k_sketch_dispatch(const void* codes, const void* scales,
   const auto* words = static_cast<const uint2*>(codes);
   const auto* bytes = static_cast<const uint8_t*>(scales);
   // Two full groups per lane: no third input load or partial-group checks.
-  if (groups == 64 && is_gfx1151_wave32()) {
+  if (groups == 64 && is_rdna35_wave32()) {
     constexpr int waves = 8;
     constexpr int block_rows = kSketchRowsPerWave * waves;
     mul_mat_vec_sketch2<waves, 64><<<(rows + block_rows - 1) / block_rows,
@@ -2685,7 +2687,7 @@ void mul_mat_vec_q8_dispatch(const void* weights, const void* gate,
     }
     return;
   }
-  if (!gate && is_gfx1151_wave32() &&
+  if (!gate && is_rdna35_wave32() &&
       mul_mat_vec_q8_stay_dispatch(weights, input, output, k, rows,
                                    input_stride, tokens, stream, progress))
     return;
@@ -2935,7 +2937,7 @@ void mul_mat_vec_moe_gated(const void* gate, const void* up, ggml_type type,
           k == 2048 && rows == 512 && experts_used == 8) ||
          (type == GGML_TYPE_Q4_K && k == 2560 && rows == 640 &&
           experts_used == 10 && tokens >= 3)) &&
-        is_gfx1151_wave32();
+        is_rdna35_wave32();
     const bool vote = reuse && tokens <= kVoteTokens;
     const int32_t* routing = vote ? ids : groups;
     // RouterBatch supplies split records, not the slot masks used by wide Q8_0.

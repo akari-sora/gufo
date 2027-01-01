@@ -548,10 +548,8 @@ void LaunchScreen(const uint8_t* w, const void* sketch, const block_q8_1* x,
 }
 
 bool Supported(int M, int K) {
-  const auto& device = ggml_hip_info().devices[ggml_hip_get_device()];
   return M >= 256 && M % q6p::kGroupRows == 0 && K == q6p::kCols &&
-         device.cc == GGML_HIP_CC_OFFSET_AMD + 0x1151 &&
-         device.warp_size == 32;
+         is_rdna35_wave32();
 }
 
 bool PlanarShape(const void* W, int M, int K) {

@@ -609,13 +609,16 @@ __device__ __forceinline__ void StoreSteered4(float* src, float scale,
 template<typename XnT, bool kDefer = false, bool kInject = false,
          std::uint32_t kMaxChunks = 4 * kMaxKnownHidden / 4 / kThreads,
          typename ResT = float, std::uint32_t kHalves = 1, bool kSteer = false>
-__global__ void HcCombineVec4Kernel(
-    ResT* res, const float* block_out, const float* inject,
-    std::uint32_t inject_parts, const float* gamma, XnT* xn, void* xn_q8,
-    std::uint32_t hidden, float eps, float* defer_w,
-    const float* inject_w = nullptr, float* inject_out = nullptr,
-    std::uint32_t n_tokens = ~0U, hip::SteeringTerm steer = {},
-    std::size_t xn_pad = 0) {
+__launch_bounds__(1024, kCombineWaves) __global__
+    void HcCombineVec4Kernel(ResT* res, const float* block_out,
+                             const float* inject, std::uint32_t inject_parts,
+                             const float* gamma, XnT* xn, void* xn_q8,
+                             std::uint32_t hidden, float eps, float* defer_w,
+                             const float* inject_w = nullptr,
+                             float* inject_out = nullptr,
+                             std::uint32_t n_tokens = ~0U,
+                             hip::SteeringTerm steer = {},
+                             std::size_t xn_pad = 0) {
   constexpr std::uint32_t kStreams = 4;
   // kHalves tokens per block, one per 256-thread part, as in
   // HcCombineMoeF16Kernel: the parts share the gamma and inject reads.
@@ -814,7 +817,7 @@ template<
     std::uint32_t kMaxChunks = (kMaxKnownHidden / 4 + kThreads - 1) / kThreads,
     typename ResIn = float, typename ResOut = float, std::uint32_t kHalves = 1,
     bool kSteer = false, typename Expert = __half>
-__global__ void HcCombineMoeF16Kernel(
+__launch_bounds__(1024, kCombineWaves) __global__ void HcCombineMoeF16Kernel(
     ResOut* res, const Expert* expert_out, const float* weights,
     const float* shared_out, const float* gate, std::uint32_t gate_stride,
     std::uint32_t used, const float* inject, std::uint32_t inject_parts,
