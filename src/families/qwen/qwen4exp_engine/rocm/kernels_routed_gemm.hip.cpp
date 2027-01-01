@@ -554,7 +554,7 @@ __device__ __forceinline__ const __half* RoutedInput(
 /// repository text (Qwen4-35B-A3B Q4_K_M, gfx1150) read 7.7 % faster at 2,048
 /// tokens and 5.4 % at 8,192. gfx1151's 1,536 registers hold four either way;
 /// two is what the block size implies.
-#ifdef __gfx1150__
+#if defined(__gfx1103__) || defined(__gfx1150__)
 constexpr unsigned kRoutedWaves = 6;
 #else
 constexpr unsigned kRoutedWaves = 2;

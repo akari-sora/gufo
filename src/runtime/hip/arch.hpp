@@ -278,7 +278,8 @@ enum class Rdna35Product {
 // parts — the iGPU borrows ordinary system memory through the GTT instead of
 // a unified LPDDR5X pool, so its memory type is not "Unified".
 [[nodiscard]] constexpr bool IsRdna3PciId(std::string_view pci_id) noexcept {
-  return pci_id.find("1002:1900") != std::string_view::npos;
+  return pci_id.find("1002:1900") != std::string_view::npos ||
+         pci_id.find("1002:15bf") != std::string_view::npos;
 }
 
 [[nodiscard]] constexpr std::string_view Rdna3PciArch(

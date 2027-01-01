@@ -158,7 +158,7 @@ static __device__ void no_device_code(
 
 }
 
-#if defined(__gfx1150__)
+#if defined(__gfx1103__) || defined(__gfx1150__)
 #define NO_DEVICE_CODE no_device_code(__FILE__, __LINE__, __FUNCTION__, "gfx1150")
 #else
 #define NO_DEVICE_CODE no_device_code(__FILE__, __LINE__, __FUNCTION__, "gfx1151")
@@ -190,7 +190,7 @@ struct ggml_hip_unroll<1> {
 // differs, so sums stay bitwise.
 template<int offset>
 static __device__ __forceinline__ int xor_lane(int x) {
-#if defined(__gfx1150__) || defined(__gfx1151__)
+#if defined(__gfx1103__) || defined(__gfx1150__) || defined(__gfx1151__)
     if constexpr (offset < 16) {
         return __builtin_amdgcn_update_dpp(0, x, 0x160 | offset, 0xF, 0xF, false);
     } else if constexpr (offset == 16) {

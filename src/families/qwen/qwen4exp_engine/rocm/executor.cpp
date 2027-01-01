@@ -683,7 +683,8 @@ void Executor::SetRoutes(const Options& options) {
   rdna35_wave32_ = hipGetDevice(&device) == hipSuccess &&
                    hipGetDeviceProperties(&properties, device) == hipSuccess &&
                    properties.warpSize == 32 &&
-                   gufo::hip::IsRdna35(properties.gcnArchName);
+                   (gufo::hip::IsRdna35(properties.gcnArchName) ||
+                    gufo::hip::IsRdna3(properties.gcnArchName));
   halo_wave32_ =
       rdna35_wave32_ && gufo::hip::IsStrixHalo(properties.gcnArchName);
   direct_mtp_ = rdna35_wave32_ && speculative();
