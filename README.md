@@ -3,6 +3,8 @@
 > [ready ZIP](https://github.com/akari-sora/gufo/releases), a build script, a memory setting for 64 GiB machines and
 > measured numbers, all on [one page](docs/install/windows-strix-point.md). Everything else is upstream's work; report
 > problems with this package here, not there.
+>
+> **Radeon 780M (`gfx1103`) on Linux:** branch [`gfx1103`](https://github.com/akari-sora/gufo/blob/gfx1103/docs/install/radeon-780m-linux.md), to build yourself.
 
 # Gufo: The ***Open Source*** AMD Ryzen AI engine
 
