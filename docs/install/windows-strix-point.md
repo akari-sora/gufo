@@ -73,7 +73,7 @@ per second. The package drew 29 W in all of them:
 | 2.0 GHz | 1,006 | 57 | 35 |
 | 1.6 GHz | 1,013 | 55 | 35 |
 
-Without the background work the limit still helped: 2.0 GHz raised reading a 2K prompt from 963 to 1,113. Efficiency
+Without the background work the limit still helped: 2.0 GHz raised `gufo bench` at 2K from 963 to 1,113. Efficiency
 mode (EcoQoS) or the small cores for `gufo.exe` alone changed nothing, because other programs take the power. The
 desktop is slower while the limit is set, so set it only while the model answers.
 
@@ -129,21 +129,44 @@ Recorded later that day, after a restart and with fewer programs running: llama.
 at 26 tokens per second, Gufo at 697 and 53, and with the processor limited to 2.0 GHz at 971 and 63. The
 [recordings](../media/windows-strix-point/README.md) replay both engines at their real speed.
 
-### `gufo bench`, to compare with other projects
+### Real documents, timed by the client
 
-The figures above are answers through the server. Other projects mostly publish raw speed, so here is the same command for
-this build: `gufo bench -p … -r 2`, processor limited to 2.0 GHz, 29 W for the whole package, no other work on the
-machine, January 1, 2027. Tokens per second:
+The figures above are from the first package. On January 1, 2027 this branch was measured with the requests other
+projects use: Loom's documents and essay prompt, and shifter-gfx11's code and prose prompts. Same machine and model file,
+one 40,960-token session, processor limited to 2.0 GHz, two passes, tokens per second as the client sees them. The
+drafter was [incoai's DFlash2](https://huggingface.co/incoai/Qwen4-35B-A3B-DFlash2) in
+[foobarbif's Q4_K_M conversion](https://huggingface.co/foobarbif/incoai-Qwen4-35B-A3B-DFlash2-GGUF).
+
+| | This branch | Loom 0.3.0, DFlash2 / MTP | shifter-gfx11, about 2.5 bits, 35 W |
+| --- | ---: | ---: | ---: |
+| Reading 2K | 1,008 | 1,123 / 1,107 | |
+| Reading 8K | 1,032 | 1,178 / 1,099 | |
+| Reading 16K | 991 | 1,129 | 1,062 |
+| Reading 32K | 963 | 1,090 | 1,061 |
+| Writing an essay | 36.4 | 33.7 / 44.1 | |
+| Writing after a 2K document | 37.4 | 25.2 / 42.0 | |
+| Writing code, shifter's prompts | 48.1 | | 64.6 |
+| Writing prose, shifter's prompts | 34.5 | | 55.3 |
+
+Loom's and shifter's figures are their own, from other machines. Reading and the essay are medians, shifter's prompts
+means of 24 answers. Answers differ a lot: code ran from 32 to 60. Another program kept one processor core busy during
+the second pass.
+
+Against the first package, in turns on the same machine with the same prompts, this branch wrote 8 to 13 % faster and
+read 4 % faster, and all 28 answers were the same text.
+
+### `gufo bench`, and why its figure is higher
+
+`gufo bench -p … -r 2` with the first package, processor limited to 2.0 GHz, tokens per second:
 
 | Prompt length | 1K | 2K | 4K | 8K | 16K | 32K |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Reading, no drafter | 1,037 | 1,113 | 1,113 | 1,055 | 1,024 | |
 | Reading, DFlash2 loaded | 998 | 1,088 | 1,106 | 1,059 | 1,018 | 983 |
 
-Without the clock limit it read 963 at 2K and 937 at 8K. The 2K and 8K figures are the mean of two runs of each setting,
-interleaved, after a discarded one; the other lengths are one run. An earlier single run with DFlash2 read 8K at 934, which
-did not repeat. Writing 128 tokens of the benchmark's own text: 25 without a drafter, 32 to 33 with DFlash2. Real answers
-draft better, see above.
+**Do not compare these with the table above.** The benchmark repeats one short text, so its tokens need fewer different
+experts than a document does. The same engine read a real 2K text at 993 in the same benchmark, 11 % slower. An earlier
+version of this page set the 1,113 beside Loom's 1,123; that was not a fair comparison.
 
 What others report for Qwen4-35B-A3B on the same chip, in their own words and on their own machines:
 
@@ -154,10 +177,8 @@ What others report for Qwen4-35B-A3B on the same chip, in their own words and on
 | [FastFlowLM](https://github.com/ROCm/FastFlowLM/pull/1686), Linux, NPU of an HX 370 | its own format (Q4NX) | 1,075 at 1K, **1,350 at 2K**, 1,101 at 4K | 23 to 30 with DFlash2 |
 | [shifter-gfx11](https://github.com/noguerol/shifter-gfx11), Linux, graphics chip, 35 W | 2.5 bits per expert weight on average | 975 at 4K, 1,062 at 16K | 65 code, 55 prose |
 
-On the graphics chip, Loom and this build read a 2K prompt about equally fast (1,123 timed by the client, 1,113 by the
-engine); at 8K Loom is 11 % faster. With MTP it also writes ordinary text a little faster than this build does with
-DFlash2 (36 to 43 in chat). This build leads in writing code: with 4-bit weights we found no higher published figure on
-this chip than its 63 tokens per second; shifter's 65 comes from a much smaller file and 35 W. The NPU reads a 2K prompt
-about 0.4 s sooner than this build, and an answer of a few dozen tokens makes up for it. That row is the linked pull
-request's HX 370; other published FastFlowLM figures come from a larger chip, the Ryzen AI Max+ 395. Memory speed, power
-limit, model file and version differ between the rows: they show the class, not a ranking.
+Loom reads documents 10 to 12 % faster than this branch. With MTP it also writes ordinary text faster; against Loom with
+DFlash2, the same kind of drafter, this branch writes faster. shifter writes code and prose faster, from a much smaller
+file and at 35 W. The 63 tokens per second in this page's recordings are one prompt of our own and no comparison with
+shifter's figure. FastFlowLM's row is the linked pull request's HX 370; other published FastFlowLM figures come from a
+larger chip, the Ryzen AI Max+ 395. Memory speed, power limit, model file and version differ between the rows: they show the class, not a ranking.
