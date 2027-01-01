@@ -310,8 +310,8 @@ int main(int argc, char** argv) {
     constexpr int kRows = 4104;
     hipDeviceProp_t gpu{};
     CheckHip(hipGetDeviceProperties(&gpu, 0), "device properties");
-    if (!gufo::hip::IsStrixHalo(gpu.gcnArchName)) {
-      // The planar layout is gfx1151 only: other GPUs must refuse it, for a
+    if (!gufo::hip::IsRdna35(gpu.gcnArchName)) {
+      // The planar layout is RDNA 3.5 only: other GPUs must refuse it, for a
       // load and for its memory plan.
       const auto w =
           Allocate<std::uint8_t>(std::size_t{kRowBytes} * std::size_t{kRows});

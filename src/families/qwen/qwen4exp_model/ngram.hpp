@@ -245,6 +245,7 @@ private:
   platform::PlatformFile warm_file_{platform::kInvalidFile};
   /// The table's rows, where a page touch is cheaper than a read call.
   platform::RawMappedFile view_;
+  std::size_t view_rows_{0};  ///< read through view_ since its last release
   std::uint64_t base_offset_{0};
   std::uint64_t rows_{0};
   std::uint32_t row_dim_{0};

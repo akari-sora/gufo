@@ -2067,7 +2067,7 @@ void CheckMaskedDown() {
   int device;
   CheckHip(hipGetDevice(&device), "device");
   CheckHip(hipGetDeviceProperties(&prop, device), "device properties");
-  if (!gufo::hip::IsStrixHalo(prop.gcnArchName) || prop.warpSize != 32)
+  if (!gufo::hip::IsRdna35(prop.gcnArchName) || prop.warpSize != 32)
     return;
   constexpr int slots = 64, rows = 2048, cols = 512, experts = 3;
   std::vector<std::int32_t> ids(slots, 0);

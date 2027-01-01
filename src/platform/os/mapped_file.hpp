@@ -101,6 +101,11 @@ struct RawMappedFile {
   /// Returns false, leaving the object untouched, on failure and on Linux.
   bool OpenRandomRange(PlatformFile file, std::uint64_t offset,
                        std::size_t length) noexcept;
+  /// Copies `bytes` at `offset` of `data`. False if the range is outside the
+  /// view or, on Windows, if the disk cannot deliver a page: a plain load of
+  /// such a page ends the process.
+  bool CopyOut(void* output, std::size_t offset,
+               std::size_t bytes) const noexcept;
   void Close() noexcept;
 };
 

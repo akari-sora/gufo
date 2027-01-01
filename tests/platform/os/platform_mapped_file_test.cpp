@@ -124,17 +124,34 @@ int main() {
     CHECK(platform::ReadFileAt(handle, out.data(), out.size(), page + 3) ==
           out.size());
     CHECK(std::equal(out.begin(), out.end(), bytes.begin() + page + 3));
-    // Where the OS has a random view, it holds the file's bytes.
+    // Windows maps random reads; the last offset lies past its first 64 KiB
+    // mapping unit.
+    std::vector<std::uint8_t> wide(300000);
+    for (std::size_t i = 0; i < wide.size(); ++i)
+      wide[i] = static_cast<std::uint8_t>((i * 31) ^ (i >> 8));
+    const auto wide_file = WriteFile(dir / "wide.bin", wide);
+    const auto wide_handle = platform::OpenReadFile(wide_file);
     platform::RawMappedFile view;
-    if (view.OpenRandomRange(handle, page + 3, page)) {
-      const auto* data = static_cast<const std::uint8_t*>(view.data);
+    for (const std::uint64_t offset :
+         {std::uint64_t{0}, std::uint64_t{page + 3}, std::uint64_t{200003}}) {
+#if defined(_WIN32)
+      CHECK(view.OpenRandomRange(wide_handle, offset, page));
       CHECK(view.size == page);
-      CHECK(std::equal(data, data + page, bytes.begin() + page + 3));
+      CHECK(view.CopyOut(out.data(), page - out.size(), out.size()));
+      CHECK(std::equal(out.begin(), out.end(),
+                       wide.begin() + offset + page - out.size()));
+      CHECK(!view.CopyOut(out.data(), page - out.size() + 1, out.size()));
+      CHECK(!view.CopyOut(out.data(), page + 1, 0));
       view.Close();
+#else
+      CHECK(!view.OpenRandomRange(wide_handle, offset, page));
+#endif
+      CHECK(view.data == nullptr);
     }
-    CHECK(view.data == nullptr);
-    CHECK(!view.OpenRandomRange(handle, 0, 0));
+    CHECK(!view.CopyOut(out.data(), 0, 1));
+    CHECK(!view.OpenRandomRange(wide_handle, 0, 0));
     CHECK(!view.OpenRandomRange(platform::kInvalidFile, 0, page));
+    platform::CloseFile(wide_handle);
     // Short read at the tail, 0 at and past EOF.
     CHECK(platform::ReadFileAt(handle, out.data(), out.size(),
                                bytes.size() - 10) == 10);

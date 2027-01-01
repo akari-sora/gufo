@@ -14,6 +14,7 @@
 #include <gufo/ext/experimental/ggml_dequant.hpp>
 #include <gufo/ext/platform/fs.hpp>
 #include <gufo/ext/platform/mapped_file.hpp>
+#include <gufo/ext/platform/prefault.hpp>
 #include <limits>
 #include <new>
 #include <stdexcept>
@@ -29,8 +30,12 @@ constexpr std::size_t kPage = 4096;
 // in `pread`, so the pool sets that gather's queue depth.
 constexpr std::size_t kWorkers = 128;
 constexpr std::size_t kReadBatch = 8;
-// A mapped row costs a copy, so a batch only has to amortize the queue lock.
+// A mapped row costs a copy, or a page fault when the OS has not cached it: up
+// to this many a batch, and few enough that every worker gets several.
 constexpr std::size_t kViewBatch = 64;
+// Windows keeps touched pages of a view in the working set. They are handed
+// back to its file cache after this many rows, of a page each: 1 GiB.
+constexpr std::size_t kViewRows = std::size_t{1} << 18;
 constexpr std::size_t kBatchJobs = 1024;
 constexpr std::size_t kCacheBytes = 128 * 1024 * 1024;
 // An idle SSD leaves its active power state: on a WD SN7100 a 4 KiB direct
@@ -366,6 +371,7 @@ bool NgramTable::LoadResident(std::string* error_msg) {
     }
     resident_rows_ = std::move(rows);
     resident_ = true;
+    view_.Close();
     warm_stop_ = true;
     warm_armed_ = false;
     // StartRead reads the handles and the row cache under the lock; a
@@ -467,10 +473,10 @@ bool NgramTable::ReadOne(std::uint32_t row, float* dst,
       return false;
     }
   } else if (view_.data != nullptr) {
-    std::memcpy(base,
-                static_cast<const std::uint8_t*>(view_.data) +
-                    static_cast<std::size_t>(row) * row_bytes_,
-                row_bytes_);
+    if (!view_.CopyOut(base, static_cast<std::size_t>(row) * row_bytes_,
+                       row_bytes_)) {
+      return false;
+    }
   } else {
     const std::uint64_t offset = base_offset_ + row * row_bytes_;
     std::size_t got = 0;
@@ -514,10 +520,12 @@ void NgramTable::Worker() {
     // Large gathers amortize the queue lock. Small gathers keep one read
     // per worker, so decode does not serialize its few rows into a batch.
     std::array<Job, kViewBatch> batch;
-    const std::size_t count = std::min(jobs_.size() < kBatchJobs ? 1
-                                       : view_.data != nullptr   ? kViewBatch
-                                                                 : kReadBatch,
-                                       jobs_.size() - next_job_);
+    std::size_t count = 1;
+    if (jobs_.size() >= kBatchJobs)
+      count = view_.data == nullptr ? kReadBatch
+                                    : std::clamp(jobs_.size() / (4 * kWorkers),
+                                                 kReadBatch, kViewBatch);
+    count = std::min(count, jobs_.size() - next_job_);
     std::copy_n(jobs_.data() + next_job_, count, batch.data());
     next_job_ += count;
     lock.unlock();
@@ -688,6 +696,10 @@ bool NgramTable::WaitRead() {
     for (const Copy& copy : copies_) {
       std::copy_n(copy.src, row_dim_, copy.dst);
     }
+  }
+  if (view_.data != nullptr && (view_rows_ += jobs_.size()) >= kViewRows) {
+    platform::ReleaseMappedPages(view_.data, view_.size);
+    view_rows_ = 0;
   }
   jobs_.clear();
   copies_.clear();

@@ -386,6 +386,36 @@ bool RawMappedFile::OpenRandomRange(PlatformFile file, std::uint64_t offset,
 #endif
 }
 
+#if defined(_WIN32)
+namespace {
+// SEH needs a function without C++ objects to unwind.
+bool CopyGuarded(void* output, const void* source, std::size_t bytes) noexcept {
+  __try {
+    std::memcpy(output, source, bytes);
+  } __except (GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ||
+                      GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION
+                  ? EXCEPTION_EXECUTE_HANDLER
+                  : EXCEPTION_CONTINUE_SEARCH) {
+    return false;
+  }
+  return true;
+}
+}  // namespace
+#endif
+
+bool RawMappedFile::CopyOut(void* output, std::size_t offset,
+                            std::size_t bytes) const noexcept {
+  if (data == nullptr || offset > size || bytes > size - offset)
+    return false;
+  const auto* source = static_cast<const std::uint8_t*>(data) + offset;
+#if defined(_WIN32)
+  return CopyGuarded(output, source, bytes);
+#else
+  std::memcpy(output, source, bytes);
+  return true;
+#endif
+}
+
 void RawMappedFile::Close() noexcept {
 #if defined(_WIN32)
   if (view_base != nullptr)
