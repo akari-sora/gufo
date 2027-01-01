@@ -750,7 +750,9 @@ static __global__ void group_moe_down_runs(const int32_t* __restrict__ sorted_id
 
 bool is_rdna35_wave32() {
   const auto& device = ggml_hip_info().devices[ggml_hip_get_device()];
-  return (device.cc == GGML_HIP_CC_OFFSET_AMD + 0x1150 ||
+  // gfx1103 (RDNA 3) has the same byte dot products and dual issue.
+  return (device.cc == GGML_HIP_CC_OFFSET_AMD + 0x1103 ||
+          device.cc == GGML_HIP_CC_OFFSET_AMD + 0x1150 ||
           device.cc == GGML_HIP_CC_OFFSET_AMD + 0x1151) &&
          device.warp_size == 32;
 }
