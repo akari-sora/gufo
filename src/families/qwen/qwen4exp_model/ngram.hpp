@@ -10,6 +10,7 @@
 #include <functional>
 #include <gufo/ext/experimental/storage_medium.hpp>
 #include <gufo/ext/gguf_reader.hpp>
+#include <gufo/ext/platform/mapped_file.hpp>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -242,6 +243,8 @@ private:
   platform::PlatformFile file_{platform::kInvalidFile};
   /// Direct I/O for KeepWarm, whose reads must reach the device.
   platform::PlatformFile warm_file_{platform::kInvalidFile};
+  /// The table's rows, where a page touch is cheaper than a read call.
+  platform::RawMappedFile view_;
   std::uint64_t base_offset_{0};
   std::uint64_t rows_{0};
   std::uint32_t row_dim_{0};

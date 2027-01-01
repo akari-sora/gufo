@@ -352,6 +352,40 @@ bool RawMappedFile::OpenRange(const std::filesystem::path& path,
   return true;
 }
 
+bool RawMappedFile::OpenRandomRange(PlatformFile file, std::uint64_t offset,
+                                    std::size_t length) noexcept {
+#if defined(_WIN32)
+  SYSTEM_INFO info{};
+  GetSystemInfo(&info);
+  const std::uint64_t base = offset - offset % info.dwAllocationGranularity;
+  const std::uint64_t lead = offset - base;
+  if (!FileValid(file) || length == 0 ||
+      length > (std::numeric_limits<std::size_t>::max)() - lead)
+    return false;
+  const HANDLE mapping = CreateFileMappingW(static_cast<HANDLE>(file), nullptr,
+                                            PAGE_READONLY, 0, 0, nullptr);
+  if (mapping == nullptr)
+    return false;
+  void* view = MapViewOfFile(
+      mapping, FILE_MAP_READ, static_cast<DWORD>(base >> 32),
+      static_cast<DWORD>(base), static_cast<std::size_t>(lead + length));
+  // The view keeps the section and the file open.
+  CloseHandle(mapping);
+  if (view == nullptr)
+    return false;
+  data = static_cast<std::uint8_t*>(view) + lead;
+  size = length;
+  view_base = view;
+  view_size = static_cast<std::size_t>(lead + length);
+  return true;
+#else
+  (void)file;
+  (void)offset;
+  (void)length;
+  return false;
+#endif
+}
+
 void RawMappedFile::Close() noexcept {
 #if defined(_WIN32)
   if (view_base != nullptr)

@@ -29,6 +29,8 @@ constexpr std::size_t kPage = 4096;
 // in `pread`, so the pool sets that gather's queue depth.
 constexpr std::size_t kWorkers = 128;
 constexpr std::size_t kReadBatch = 8;
+// A mapped row costs a copy, so a batch only has to amortize the queue lock.
+constexpr std::size_t kViewBatch = 64;
 constexpr std::size_t kBatchJobs = 1024;
 constexpr std::size_t kCacheBytes = 128 * 1024 * 1024;
 // An idle SSD leaves its active power state: on a WD SN7100 a 4 KiB direct
@@ -130,6 +132,7 @@ NgramTable::~NgramTable() {
   if (warmer_.joinable()) {
     warmer_.join();
   }
+  view_.Close();
   if (file_ != platform::kInvalidFile) {
     platform::CloseFile(file_);
   }
@@ -210,6 +213,14 @@ std::unique_ptr<NgramTable> NgramTable::OpenRows(
     }
     return nullptr;
   }
+  // An 8K prompt reads some 90,000 rows of 90 bytes. As read calls they kept
+  // one to two processor cores of a Windows laptop busy, on the power budget
+  // its GPU shares. A resident table and split rows need no view; without
+  // one, rows are read through the handle.
+  if (!resident && !t->read_row_ &&
+      t->EncodedBytes() <= std::numeric_limits<std::size_t>::max())
+    (void)t->view_.OpenRandomRange(t->file_, file_offset,
+                                   static_cast<std::size_t>(t->EncodedBytes()));
   for (std::size_t i = 0; i < kWorkers; ++i) {
     t->workers_.emplace_back([raw = t.get()] { raw->Worker(); });
   }
@@ -455,6 +466,11 @@ bool NgramTable::ReadOne(std::uint32_t row, float* dst,
     if (!read_row_(file_, row, base, row_bytes_)) {
       return false;
     }
+  } else if (view_.data != nullptr) {
+    std::memcpy(base,
+                static_cast<const std::uint8_t*>(view_.data) +
+                    static_cast<std::size_t>(row) * row_bytes_,
+                row_bytes_);
   } else {
     const std::uint64_t offset = base_offset_ + row * row_bytes_;
     std::size_t got = 0;
@@ -497,9 +513,11 @@ void NgramTable::Worker() {
     }
     // Large gathers amortize the queue lock. Small gathers keep one read
     // per worker, so decode does not serialize its few rows into a batch.
-    std::array<Job, kReadBatch> batch;
-    const std::size_t count = std::min(
-        jobs_.size() >= kBatchJobs ? kReadBatch : 1, jobs_.size() - next_job_);
+    std::array<Job, kViewBatch> batch;
+    const std::size_t count = std::min(jobs_.size() < kBatchJobs ? 1
+                                       : view_.data != nullptr   ? kViewBatch
+                                                                 : kReadBatch,
+                                       jobs_.size() - next_job_);
     std::copy_n(jobs_.data() + next_job_, count, batch.data());
     next_job_ += count;
     lock.unlock();

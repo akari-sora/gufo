@@ -95,6 +95,12 @@ struct RawMappedFile {
   bool OpenRange(const std::filesystem::path& path, std::uint64_t offset,
                  std::size_t length, MapHint hint = MapHint::kNone,
                  std::string* error = nullptr) noexcept;
+  /// Maps [offset, offset + length) of an open file for random reads, where
+  /// the OS makes a read call dearer than a page touch: Windows, whose file
+  /// system filters see every ReadFile. Borrows `file` during the call only.
+  /// Returns false, leaving the object untouched, on failure and on Linux.
+  bool OpenRandomRange(PlatformFile file, std::uint64_t offset,
+                       std::size_t length) noexcept;
   void Close() noexcept;
 };
 

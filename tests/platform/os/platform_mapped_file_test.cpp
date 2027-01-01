@@ -124,6 +124,17 @@ int main() {
     CHECK(platform::ReadFileAt(handle, out.data(), out.size(), page + 3) ==
           out.size());
     CHECK(std::equal(out.begin(), out.end(), bytes.begin() + page + 3));
+    // Where the OS has a random view, it holds the file's bytes.
+    platform::RawMappedFile view;
+    if (view.OpenRandomRange(handle, page + 3, page)) {
+      const auto* data = static_cast<const std::uint8_t*>(view.data);
+      CHECK(view.size == page);
+      CHECK(std::equal(data, data + page, bytes.begin() + page + 3));
+      view.Close();
+    }
+    CHECK(view.data == nullptr);
+    CHECK(!view.OpenRandomRange(handle, 0, 0));
+    CHECK(!view.OpenRandomRange(platform::kInvalidFile, 0, page));
     // Short read at the tail, 0 at and past EOF.
     CHECK(platform::ReadFileAt(handle, out.data(), out.size(),
                                bytes.size() - 10) == 10);
