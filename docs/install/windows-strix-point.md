@@ -77,6 +77,30 @@ Without the background work the limit still helped: 2.0 GHz raised `gufo bench` 
 mode (EcoQoS) or the small cores for `gufo.exe` alone changed nothing, because other programs take the power. The
 desktop is slower while the limit is set, so set it only while the model answers.
 
+### The word table on the SSD
+
+Qwen4-35B-A3B looks words up in a 14 GB table that stays in the file (the n-gram table). An 8K prompt reads about 90,000
+rows of 88 bytes from it. Once Windows has those parts cached this costs nothing; after a restart, or after other programs
+have read a lot, they come from the SSD.
+
+Since commit `1709de9` the rows of a prompt that are not cached are requested together, in single 4 KB pages. Before, each of them
+read 64 KB. Same machine, processor at 2.0 GHz, the table dropped from the cache before every start, old-new-new-old,
+tokens per second:
+
+| Table not cached | Before | Now |
+| --- | ---: | ---: |
+| Reading 2K | 591, 600 | 884, 888 |
+| Reading 8K | 914, 927 | 961, 959 |
+| Read from the SSD, whole run | 6.2 GB | 0.55 GB |
+
+Do not start Gufo from the Task Scheduler with its default settings. Priority 7, the default, also gives a program low disk
+priority: random reads on this SSD fell from 31,000 to 3,800 per second, and reading prompts from about 900 to between 14 and
+350 tokens per second while the table was not cached. Use priority 5:
+
+```powershell
+$t = Get-ScheduledTask -TaskName '<your task>'; $t.Settings.Priority = 5; Set-ScheduledTask -InputObject $t
+```
+
 ### Memory that Windows itself holds
 
 - On Copilot+ PCs the service `WSAIFabricSvc` loads Microsoft's own language model a few minutes after each start and
@@ -175,10 +199,11 @@ What others report for Qwen4-35B-A3B on the same chip, in their own words and on
 | [Strycast](https://github.com/slimsami/strycast#strix-point-gfx1150), Linux, graphics chip | UD-Q4_K_XL | 1,049 at 2K, 1,027 at 8K | 21 without, 29 with a drafter |
 | Loom 0.3.0 packages, Linux, graphics chip: [with DFlash2](https://huggingface.co/tektyman/Qwen4-35B-A3B-DFlash2-Loom-890M), [with MTP](https://huggingface.co/tektyman/Qwen4-35B-A3B-Loom-890M) | Q4_K_M | 1,039 at 1K, 1,123 at 2K, 1,178 at 8K, 1,129 at 16K, 1,090 at 32K, timed by the client | an essay: 34 with DFlash2, 44 with MTP |
 | [FastFlowLM](https://github.com/ROCm/FastFlowLM/pull/1686), Linux, NPU of an HX 370 | its own format (Q4NX) | 1,075 at 1K, **1,350 at 2K**, 1,101 at 4K | 23 to 30 with DFlash2 |
+| FastFlowLM 1.0.18, Windows, NPU of this machine, timed by us | Q4NX, converted by us | 640 and 716 at 2K, 561 and 552 at 8K, at 17 to 20 W | 13 without a drafter |
 | [shifter-gfx11](https://github.com/noguerol/shifter-gfx11), Linux, graphics chip, 35 W | 2.5 bits per expert weight on average | 975 at 4K, 1,062 at 16K | 65 code, 55 prose |
 
 Loom reads documents 10 to 12 % faster than this branch. With MTP it also writes ordinary text faster; against Loom with
 DFlash2, the same kind of drafter, this branch writes faster. shifter writes code and prose faster, from a much smaller
 file and at 35 W. The 63 tokens per second in this page's recordings are one prompt of our own and no comparison with
-shifter's figure. FastFlowLM's row is the linked pull request's HX 370; other published FastFlowLM figures come from a
+shifter's figure. FastFlowLM's first row is the linked pull request's HX 370; other published FastFlowLM figures come from a
 larger chip, the Ryzen AI Max+ 395. Memory speed, power limit, model file and version differ between the rows: they show the class, not a ranking.
