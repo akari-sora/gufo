@@ -407,7 +407,12 @@ void TestQuantizedRows() {
     const std::array<std::uint32_t, 7> mixed{128, 3, 7, 64, 3, 32, 1};
     gather(mixed);
     // The cached path must not need the backing file after successful reads.
-    std::filesystem::resize_file(path, 0);
+    // Windows does not cut a file whose rows are mapped.
+    std::error_code cut;
+    std::filesystem::resize_file(path, 0, cut);
+#if !defined(_WIN32)
+    Check(!cut, "cut the backing file");
+#endif
     gather(warm);
     gather(mixed);
   }
