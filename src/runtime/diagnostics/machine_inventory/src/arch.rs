@@ -29,7 +29,7 @@ pub fn pci_target(pci_id: &[u8]) -> Option<&'static str> {
     if has(b"1002:150e") {
         return Some(GFX1150);
     }
-    if has(b"1002:1900") {
+    if has(b"1002:1900") || has(b"1002:15bf") {
         return Some(GFX1103);
     }
     [b"1002:1586", b"1002:1587", b"1002:1588"].into_iter().any(|id| has(id)).then_some(GFX1151)
