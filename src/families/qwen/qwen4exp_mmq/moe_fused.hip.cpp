@@ -666,7 +666,9 @@ void mul_mat_vec_shared_fused_dispatch(const void* gate, const void* up,
 
 bool moe_fused_covers(int gate_type, int down_type, int rows, int hidden,
                       int experts_used, int tokens) {
-  if (tokens < 1 || tokens > kMaxTokens || !is_rdna35_wave32())
+  // A chip of two WGPs (Radeon 740M) has no room beside a step reader.
+  if (tokens < 1 || tokens > kMaxTokens || !is_rdna35_wave32() ||
+      MostBlocks() < 1)
     return false;
   const Route* route = Find(gate_type, down_type, rows, hidden, experts_used);
   return route != nullptr && route->launch[tokens - 1] != nullptr;
