@@ -547,6 +547,19 @@ __device__ __forceinline__ const __half* RoutedInput(
   return src >= 0 ? x + static_cast<std::size_t>(src) * x_stride : nullptr;
 }
 
+/// Least waves a SIMD of the wide routed kernels, which bounds a wave's
+/// registers. A 256-thread block puts two waves on each of a WGP's four SIMDs,
+/// so gfx1150's 1,024 registers hold three blocks of at most 160 registers a
+/// wave, but only two of the 161 to 179 the kernels take unasked. Prompts of
+/// repository text (Qwen4-35B-A3B Q4_K_M, gfx1150) read 7.7 % faster at 2,048
+/// tokens and 5.4 % at 8,192. gfx1151's 1,536 registers hold four either way;
+/// two is what the block size implies.
+#ifdef __gfx1150__
+constexpr unsigned kRoutedWaves = 6;
+#else
+constexpr unsigned kRoutedWaves = 2;
+#endif
+
 // Wide routed down projection (Q5_1 / Q8_0 weights, F16 rows in
 // and out) over 128-token tiles: RoutedF16GEMMKernel's arithmetic, laid out
 // like the paired gate/up waves. Each wave owns sixteen rows and keeps their
@@ -567,7 +580,7 @@ __device__ __forceinline__ const __half* RoutedInput(
 //
 // grid (ceil(m / 128), tiles): `tiles[y]` is expert | (128-token tile << 16).
 template<WeightType kType>
-__launch_bounds__(256, kTileWaves) __global__
+__launch_bounds__(256, kRoutedWaves) __global__
     void RoutedDownF16Kernel(const void* __restrict__ w,
                              const __half* __restrict__ x,
                              const std::int32_t* __restrict__ tiles,
@@ -920,7 +933,7 @@ __launch_bounds__(256, kTileWaves) __global__
 //
 // grid (ceil(m / 64), tiles): `tiles[y]` is expert | (128-token tile << 16).
 template<WeightType kType>
-__launch_bounds__(256, kTileWaves) __global__
+__launch_bounds__(256, kRoutedWaves) __global__
     void RoutedPairF16Kernel(const void* __restrict__ w_gate,
                              const void* __restrict__ w_up,
                              const __half* __restrict__ x,

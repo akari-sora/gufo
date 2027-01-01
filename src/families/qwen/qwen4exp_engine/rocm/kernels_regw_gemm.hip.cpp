@@ -247,8 +247,7 @@ template<int kW, RegWOut kOut>
 __global__ __launch_bounds__(256) __attribute__((
     amdgpu_waves_per_eu(kRegWWaves))) void RegWGemmKernel(RegWArgs g) {
   __shared__ __attribute__((aligned(16))) uint4 s_lds[2 * kRegWTileTokens * 8];
-  const RasterTile tile = GroupedRasterTile<kRegWTileTokens>(
-      RasterGroupTokens(g.batch, g.m, g.k, g.block_bytes));
+  const RasterTile tile = GroupedRasterTile<kRegWTileTokens>(g.group_tokens);
   // `row_group` neighbouring row tiles of a token tile run back to back.
   const unsigned rows = g.row_group;
   const unsigned within =
@@ -292,11 +291,13 @@ void Launch(DenseWeights weights, const RegWArgs& g, unsigned row_tiles,
 
 void LaunchRegWGemm(DenseWeights weights, RegWOut out, RegWArgs g,
                     unsigned row_tiles, hipStream_t stream) {
-  g.block_bytes = weights == DenseWeights::kQ8_0
-                      ? 34U
-                      : (weights == DenseWeights::kF16
-                             ? 64U
-                             : static_cast<unsigned>(kC12BlockBytes));
+  const unsigned block_bytes =
+      weights == DenseWeights::kQ8_0
+          ? 34U
+          : (weights == DenseWeights::kF16
+                 ? 64U
+                 : static_cast<unsigned>(kC12BlockBytes));
+  g.group_tokens = RasterGroupTokens(g.batch, g.m, g.k, block_bytes);
   if (out == RegWOut::kSsm)
     Launch<RegWOut::kSsm>(weights, g, row_tiles, stream);
   else

@@ -25,23 +25,6 @@ namespace {
 
 constexpr unsigned kThreads = 256;
 
-/// Least waves a SIMD that the widest prefill kernels are compiled for, which
-/// bounds a wave's registers. A 256-thread block puts two waves on each of a
-/// WGP's four SIMDs, so gfx1150's 1,024 registers hold three blocks of at most
-/// 160 registers a wave, but only two of the 176 to 192 these kernels take
-/// unasked; the same holds at 80 for the 1,024-thread hyper-connection
-/// combines. Measured on gfx1150 (Qwen4-35B-A3B, 2,048 tokens): routed
-/// gate/up +3.6 %, routed down +5.3 %, combines +4 %, attention +0.5 %.
-/// gfx1151's 1,536 registers fit the blocks as they are: the limits below are
-/// the ones these block sizes imply.
-#ifdef __gfx1150__
-constexpr unsigned kTileWaves = 6;
-constexpr unsigned kCombineWaves = 12;
-#else
-constexpr unsigned kTileWaves = 2;
-constexpr unsigned kCombineWaves = 8;
-#endif
-
 // The projection shapes of the known geometries (config.hpp), for the tuned
 // launch orders below; every other shape takes the generic tiles. All
 // known models share 4 hyper-connection streams, 16 GDN key heads of 128,

@@ -32,7 +32,7 @@ struct RegWArgs {
   unsigned first_row_tile{0};
   // Row tiles of a token tile that run back to back; divides the row tiles.
   unsigned row_group{1};
-  unsigned block_bytes{0};  // set by LaunchRegWGemm
+  unsigned group_tokens{0};  // set by LaunchRegWGemm
   // kSsm: taps [channels][4], output [batch][channels], raw rows to keep.
   const float* conv_w{nullptr};
   float* conv_out{nullptr};

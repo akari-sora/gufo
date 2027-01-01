@@ -882,7 +882,7 @@ constexpr std::uint32_t kWmmaBlockBits = 28;
 /// versus 2,478 selected blocks against 512 per query).
 template<std::uint32_t kQueryRows, std::uint32_t kKeys, bool kPackHeads,
          std::uint32_t kQueryHeads, std::uint32_t kKvHeads = kWmmaKvHeads>
-__launch_bounds__(256, kTileWaves) __global__ void WmmaCausalAttentionKernel(
+__launch_bounds__(256, 2) __global__ void WmmaCausalAttentionKernel(
     const float* __restrict__ q, const float* __restrict__ gate,
     const __half* __restrict__ k_cache, const __half* __restrict__ v_cache,
     const std::uint32_t* __restrict__ mask, std::uint32_t mask_words,
