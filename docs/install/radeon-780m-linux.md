@@ -35,6 +35,9 @@ every run, timed by the client over HTTP, January 2027. Tokens per second:
 | 30 W | 938 | 888 | 57 | 40 |
 | `performance` profile, 25 W long and 35 W short, six runs and their median | 922 to 1,022 (1,014) | 890 to 954 (922) | 50 to 57 (56) | 32 to 41 (40) |
 
+The kernel ran with `amd_iommu=off`, which this distribution sets by itself; with the normal setting expect less (20 % less reading
+speed on a 890M in [gufo issue #558](https://github.com/gufo-org/gufo/issues/558)).
+
 The rows from 15 to 25 W also held the processor at 2.0 GHz, which changed nothing at 30 W. Eight minutes of uninterrupted work,
 242,920 tokens read and 8,000 written, ran without a reset at 81 °C at most. Not tested: pictures, several users at once, other
 models, the smaller Radeon 740M and 760M.
