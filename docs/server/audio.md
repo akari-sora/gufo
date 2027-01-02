@@ -66,6 +66,86 @@ gufo serve --max-request-bytes 268435456 asr --model qwen3-asr
 
 Messages are limited to 4 MiB, and queued input to 8 MiB or 128 messages.
 
+### Continuous duplex
+
+Connect to `/v1/realtime` without `intent`. A `duplex` object in the
+session on `session.created` and `session.updated` means the model listens
+while it speaks and decides when to answer. Its `unit_samples` is the
+number of mono 24 kHz samples per model step, or `null` for an unspecified
+size. For example, 1920 samples take 80 ms. Smaller packets can add up to
+one unit. Send at most one unit per append. A provider can refuse more,
+which ends the reply in progress as failed.
+
+Keep sending signed 16-bit little-endian PCM, including silence, even
+during playback. Each append holds base64 audio. These three silent
+samples show the wire format.
+
+```json
+{"type":"input_audio_buffer.append","audio":"AAAAAAAA"}
+```
+
+Leave `audio.input.turn_detection` and `audio.input.transcription` at
+`null`. Read replies concurrently. A turn can span many input units
+between `response.created` and `response.done`. Play chunks from
+`response.output_audio.delta` in the same PCM format and read
+`response.output_audio_transcript.delta` for text.
+
+Use `conversation.item.create` with a `function_call_output` item to
+return a result while audio streams. Echo the original `call_id`.
+A partial input unit allows tool results and `session.update`. Providers
+can still reject changes. Manual commits, `response.create` and audio
+message items are unavailable. The browser page at `/voice` uses
+turn-based controls.
+
+When interrupting, discard queued playback locally and send
+`response.cancel`. Without a response ID it can interrupt work between
+units. A targeted ID must match the current response, or the error code is
+`response_cancel_not_active`. If the model yields, `response.done` carries
+status `cancelled` with `status_details.reason` set to `turn_detected`.
+Drop all queued playback, including audio from earlier responses. The
+response can be empty. Any cancelled response can carry function calls, also
+after `response.cancel`. Still run them and return their results.
+`input_audio_buffer.clear` drops buffered input and cannot retract audio
+already processed.
+
+### Pictures, system messages and consumed items
+
+An `item_features` object in the session says what the model takes and reports
+beyond text and audio. Sessions of models with none of the three omit it.
+
+```json
+{"images": true, "system_messages": true, "consumed": true}
+```
+
+With `images`, a user message can mix `input_text` and `input_image` parts.
+`image_url` must be a base64 data URL with a PNG, JPEG or WebP file; Gufo
+doesn't fetch other URLs here. The 4 MiB message limit leaves about 3 MB for
+the files. `detail` is `low`, `high` or `auto`, the default; `original` means
+`high`. The model decides what each costs.
+
+```json
+{"type":"conversation.item.create","item":{"type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/jpeg;base64,...","detail":"low"}]}}
+```
+
+`conversation.item.created` repeats the item without `image_url`. If the model
+has no room for an item, you get an `error` event and can send it again.
+
+With `system_messages`, a `system` item is a message at that point of the
+conversation, such as "the job finished". Otherwise it joins the session's
+instructions.
+
+With `consumed`, Gufo sends one event for each message or continuous tool
+result once the model has read all of it, also when the model stays silent.
+Audio and turn-based tool results have no such event.
+
+```json
+{"type":"conversation.item.consumed","item_id":"item_1"}
+```
+
+It follows the item's `conversation.item.created` and precedes the
+`response.created` of a reply that the same step starts. Accepted items wait
+through `response.cancel` and `input_audio_buffer.clear`.
+
 ## Speech synthesis
 
 `POST /v1/audio/speech` takes `model`, `input`, `voice`, `response_format`,
@@ -111,6 +191,8 @@ to `max_new_tokens` and return minutes of noise.
 
 `gufo serve decision` answers `POST /v1/systemone` with one JSON decision per
 request. The request and answer shapes belong to the model; malformed JSON and
-requests the model refuses return 400. Requests run one at a time, unless the
-model can answer several short ones together, and one whose client disconnects
-while it waits is skipped.
+requests the model refuses return 400. A model can report an input longer than
+its context with code `context_length_exceeded`. Requests run one at a time,
+unless the model can answer several short ones together; one whose client
+disconnects while it waits is skipped. Some models also stop a running request
+when its client disconnects.

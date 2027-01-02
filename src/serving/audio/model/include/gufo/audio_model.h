@@ -114,6 +114,53 @@ typedef struct GufoAudioConversationSettings {
   bool out_of_band;
 } GufoAudioConversationSettings;
 
+typedef enum GufoAudioDuplexState {
+  GUFO_AUDIO_TURN_BASED = 0,
+  GUFO_AUDIO_LISTENING = 1,
+  GUFO_AUDIO_REPLY_READY = 2,
+} GufoAudioDuplexState;
+
+typedef enum GufoAudioTurn {
+  GUFO_AUDIO_TURN_ENDED = 0,
+  GUFO_AUDIO_TURN_CONTINUES = 1,
+  GUFO_AUDIO_TURN_YIELDED = 2,
+} GufoAudioTurn;
+
+typedef struct GufoAudioItemFeatures {
+  bool images;
+  bool system_messages;
+  bool consumed;
+} GufoAudioItemFeatures;
+
+typedef enum GufoAudioItemRole {
+  GUFO_AUDIO_ITEM_USER = 0,
+  GUFO_AUDIO_ITEM_SYSTEM = 1,
+  GUFO_AUDIO_ITEM_TOOL = 2,
+} GufoAudioItemRole;
+
+typedef enum GufoAudioImageDetail {
+  GUFO_AUDIO_IMAGE_AUTO = 0,
+  GUFO_AUDIO_IMAGE_LOW = 1,
+  GUFO_AUDIO_IMAGE_HIGH = 2,
+} GufoAudioImageDetail;
+
+/* A picture when `image` is not empty, and text otherwise. */
+typedef struct GufoAudioItemPart {
+  GufoServeBytes text;
+  /* An encoded PNG, JPEG or WebP file. */
+  GufoServeBytes image;
+  GufoAudioImageDetail detail;
+} GufoAudioItemPart;
+
+typedef struct GufoAudioItem {
+  GufoServeBytes id;
+  GufoAudioItemRole role;
+  /* Of a tool result. */
+  GufoServeBytes call_id;
+  const GufoAudioItemPart* parts;
+  size_t part_count;
+} GufoAudioItem;
+
 /* How a reply went. The first times are negative without text or audio. */
 typedef struct GufoAudioReply {
   bool cancelled;
@@ -124,6 +171,7 @@ typedef struct GufoAudioReply {
   double first_text_ms;
   double first_audio_ms;
   double total_ms;
+  GufoAudioTurn turn;
 } GufoAudioReply;
 
 /* Takes a reply while it is made, during one respond call. False stops the
@@ -137,7 +185,7 @@ typedef struct GufoAudioReplyEvents {
   bool (*cancelled)(void* call);
   /* A function the reply calls, once the reply is complete. */
   void (*on_tool_call)(void* call, GufoServeBytes name,
-                       GufoServeBytes arguments);
+                       GufoServeBytes arguments, GufoServeBytes call_id);
 } GufoAudioReplyEvents;
 
 /* A model that hears. */
@@ -203,8 +251,6 @@ typedef struct GufoAsrModel {
   /* Keeps the first `samples` of the last reply's speech. */
   bool (*truncate_reply)(void* conversation, size_t samples,
                          const GufoAudioModelOut* out);
-  bool (*add_user_text)(void* conversation, GufoServeBytes text,
-                        const GufoAudioModelOut* out);
   bool (*add_tool_outputs)(void* conversation, const GufoServeBytes* outputs,
                            size_t output_count, const GufoAudioModelOut* out);
   bool (*delete_user_turn)(void* conversation, const GufoAudioModelOut* out);
@@ -213,6 +259,14 @@ typedef struct GufoAsrModel {
                   const GufoAudioConversationSettings* settings,
                   const GufoAudioReplyEvents* events, GufoAudioReply* reply,
                   const GufoAudioModelOut* out);
+  GufoAudioDuplexState (*duplex_state)(void* conversation);
+  size_t (*duplex_unit_samples)(void* conversation);
+  bool (*interrupt)(void* conversation, const GufoAudioModelOut* out);
+  void (*item_features)(void* conversation, GufoAudioItemFeatures* features);
+  bool (*add_item)(void* conversation, const GufoAudioItem* item,
+                   const GufoAudioModelOut* out);
+  /* Sends the ID of each item read since the last call to `out`. */
+  bool (*take_consumed_items)(void* conversation, const GufoAudioModelOut* out);
 } GufoAsrModel;
 
 typedef enum GufoTtsVariant {

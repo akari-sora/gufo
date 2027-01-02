@@ -102,6 +102,54 @@ pub struct GufoAudioConversationSettings {
     pub out_of_band: bool,
 }
 
+/// C enums cross as raw integers, including any unknown variants.
+pub type GufoAudioDuplexState = u32;
+pub const GUFO_AUDIO_TURN_BASED: GufoAudioDuplexState = 0;
+pub const GUFO_AUDIO_LISTENING: GufoAudioDuplexState = 1;
+pub const GUFO_AUDIO_REPLY_READY: GufoAudioDuplexState = 2;
+
+pub type GufoAudioTurn = u32;
+pub const GUFO_AUDIO_TURN_ENDED: GufoAudioTurn = 0;
+pub const GUFO_AUDIO_TURN_CONTINUES: GufoAudioTurn = 1;
+pub const GUFO_AUDIO_TURN_YIELDED: GufoAudioTurn = 2;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GufoAudioItemFeatures {
+    pub images: bool,
+    pub system_messages: bool,
+    pub consumed: bool,
+}
+
+pub type GufoAudioItemRole = u32;
+pub const GUFO_AUDIO_ITEM_USER: GufoAudioItemRole = 0;
+pub const GUFO_AUDIO_ITEM_SYSTEM: GufoAudioItemRole = 1;
+pub const GUFO_AUDIO_ITEM_TOOL: GufoAudioItemRole = 2;
+
+pub type GufoAudioImageDetail = u32;
+pub const GUFO_AUDIO_IMAGE_AUTO: GufoAudioImageDetail = 0;
+pub const GUFO_AUDIO_IMAGE_LOW: GufoAudioImageDetail = 1;
+pub const GUFO_AUDIO_IMAGE_HIGH: GufoAudioImageDetail = 2;
+
+/// A picture when `image` is not empty, and text otherwise.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct GufoAudioItemPart {
+    pub text: GufoServeBytes,
+    pub image: GufoServeBytes,
+    pub detail: GufoAudioImageDetail,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct GufoAudioItem {
+    pub id: GufoServeBytes,
+    pub role: GufoAudioItemRole,
+    pub call_id: GufoServeBytes,
+    pub parts: *const GufoAudioItemPart,
+    pub part_count: usize,
+}
+
 /// How a reply went.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
@@ -114,6 +162,7 @@ pub struct GufoAudioReply {
     pub first_text_ms: f64,
     pub first_audio_ms: f64,
     pub total_ms: f64,
+    pub turn: GufoAudioTurn,
 }
 
 /// Takes a reply while it is made.
@@ -126,12 +175,17 @@ pub struct GufoAudioReplyEvents {
     pub on_audio:
         unsafe extern "C" fn(call: *mut c_void, samples: *const f32, sample_count: usize) -> bool,
     pub cancelled: unsafe extern "C" fn(call: *mut c_void) -> bool,
-    pub on_tool_call:
-        unsafe extern "C" fn(call: *mut c_void, name: GufoServeBytes, arguments: GufoServeBytes),
+    pub on_tool_call: unsafe extern "C" fn(
+        call: *mut c_void,
+        name: GufoServeBytes,
+        arguments: GufoServeBytes,
+        call_id: GufoServeBytes,
+    ),
 }
 
 type FreeFn = unsafe extern "C" fn(handle: *mut c_void);
-type SimpleFn = unsafe extern "C" fn(handle: *mut c_void, out: *const GufoAudioModelOut) -> bool;
+pub type SimpleFn =
+    unsafe extern "C" fn(handle: *mut c_void, out: *const GufoAudioModelOut) -> bool;
 type SamplesFn = unsafe extern "C" fn(
     handle: *mut c_void,
     samples: *const f32,
@@ -222,13 +276,6 @@ pub struct GufoAsrModel {
             out: *const GufoAudioModelOut,
         ) -> bool,
     >,
-    pub add_user_text: Option<
-        unsafe extern "C" fn(
-            conversation: *mut c_void,
-            text: GufoServeBytes,
-            out: *const GufoAudioModelOut,
-        ) -> bool,
-    >,
     pub add_tool_outputs: Option<
         unsafe extern "C" fn(
             conversation: *mut c_void,
@@ -247,6 +294,21 @@ pub struct GufoAsrModel {
             out: *const GufoAudioModelOut,
         ) -> bool,
     >,
+    pub duplex_state:
+        Option<unsafe extern "C" fn(conversation: *mut c_void) -> GufoAudioDuplexState>,
+    pub duplex_unit_samples: Option<unsafe extern "C" fn(conversation: *mut c_void) -> usize>,
+    pub interrupt: Option<SimpleFn>,
+    pub item_features: Option<
+        unsafe extern "C" fn(conversation: *mut c_void, features: *mut GufoAudioItemFeatures),
+    >,
+    pub add_item: Option<
+        unsafe extern "C" fn(
+            conversation: *mut c_void,
+            item: *const GufoAudioItem,
+            out: *const GufoAudioModelOut,
+        ) -> bool,
+    >,
+    pub take_consumed_items: Option<SimpleFn>,
 }
 
 impl GufoAsrModel {
@@ -281,10 +343,15 @@ impl GufoAsrModel {
         commit_audio: None,
         clear_audio: None,
         truncate_reply: None,
-        add_user_text: None,
         add_tool_outputs: None,
         delete_user_turn: None,
         respond: None,
+        duplex_state: None,
+        duplex_unit_samples: None,
+        interrupt: None,
+        item_features: None,
+        add_item: None,
+        take_consumed_items: None,
     };
 }
 

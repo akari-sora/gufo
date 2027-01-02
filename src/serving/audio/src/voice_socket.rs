@@ -12,12 +12,14 @@ use crate::voice_activity::{EventKind, MINIMUM_SPEECH_MS, VoiceActivity};
 use crate::{pcm, resample};
 use gufo_audio_model::{self as callback, Failure, GufoAudioModelOut};
 use gufo_audio_model::{
-    GufoAsrModel, GufoAudioConversationSettings, GufoAudioReply, GufoAudioReplyEvents, set,
+    GufoAsrModel, GufoAudioConversationSettings, GufoAudioItem, GufoAudioItemFeatures,
+    GufoAudioItemPart, GufoAudioReply, GufoAudioReplyEvents, SimpleFn, set,
 };
 use gufo_ffi::{guard, guard_or, input, try_lossy};
 use gufo_http_server::GufoWsSession;
 use gufo_realtime_voice::session::{
-    self, ClientDecision, FunctionCall, Host, ResponseOutcome, Session, Settings, VadSettings,
+    self, ClientDecision, FunctionCall, Host, ImageDetail, Item, ItemFeatures, Part,
+    ResponseOutcome, Role, Session, Settings, VadSettings,
 };
 use gufo_serve_host::GufoServeBytes;
 use std::collections::VecDeque;
@@ -66,8 +68,37 @@ enum Event {
 struct Queue {
     /// With the bytes each counts.
     events: VecDeque<(Event, usize)>,
+    /// Duplex cancels race input inference. Service them on the same
+    /// worker before the next append, keeping their own arrival order.
+    interrupts: VecDeque<Vec<u8>>,
     bytes: usize,
     closing: bool,
+}
+
+impl Queue {
+    fn push_interrupt(&mut self, raw: Vec<u8>) -> bool {
+        if self.bytes + raw.len() > QUEUE_BYTES {
+            return false;
+        }
+        self.bytes += raw.len();
+        self.interrupts.push_back(raw);
+        true
+    }
+
+    fn pop_interrupt(&mut self) -> Option<Vec<u8>> {
+        let raw = self.interrupts.pop_front()?;
+        self.bytes -= raw.len();
+        Some(raw)
+    }
+
+    fn pop(&mut self) -> Option<Event> {
+        if let Some(raw) = self.pop_interrupt() {
+            return Some(Event::Client(raw));
+        }
+        let (event, bytes) = self.events.pop_front()?;
+        self.bytes -= bytes;
+        Some(event)
+    }
 }
 
 /// Turn detection as the client set it, and how often it did.
@@ -86,6 +117,8 @@ struct Shared<'a> {
     detection: Mutex<Detection>,
     /// The client cancelled the running reply.
     cancel: AtomicBool,
+    /// The reply a cancel can name while Respond runs.
+    reply: Mutex<String>,
     responding: AtomicBool,
     stopping: AtomicBool,
     /// The user speaks, which ends a reply.
@@ -104,6 +137,7 @@ impl<'a> Shared<'a> {
             ready: Condvar::new(),
             detection: Mutex::default(),
             cancel: AtomicBool::new(false),
+            reply: Mutex::default(),
             responding: AtomicBool::new(false),
             stopping: AtomicBool::new(false),
             interrupting: AtomicBool::new(false),
@@ -153,6 +187,29 @@ impl<'a> Shared<'a> {
         pcm.is_empty() || self.push(Event::Audio(pcm.to_vec()), pcm.len() * 4 / 3)
     }
 
+    fn push_interrupt(&self, raw: Vec<u8>, response_id: Option<&str>) -> bool {
+        let mut queue = lock(&self.queue);
+        if !queue.push_interrupt(raw) {
+            return false;
+        }
+        // Keep the immediate poll signal for providers already in Respond.
+        // A cancel for another reply only waits for the worker's answer.
+        if response_id.is_none_or(|id| *lock(&self.reply) == id) {
+            self.cancel.store(true, SeqCst);
+        }
+        drop(queue);
+        self.ready.notify_one();
+        true
+    }
+
+    fn pending_interrupt(&self) -> Option<Vec<u8>> {
+        let mut queue = lock(&self.queue);
+        // The worker is handling these cancels itself. A rejected request
+        // must not leave the poll signal set for the subsequent Respond.
+        self.cancel.store(false, SeqCst);
+        queue.pop_interrupt()
+    }
+
     /// The next event, or `None` once the session ends.
     fn next(&self) -> Option<Event> {
         let mut queue = lock(&self.queue);
@@ -160,8 +217,7 @@ impl<'a> Shared<'a> {
             if queue.closing {
                 return None;
             }
-            if let Some((event, bytes)) = queue.events.pop_front() {
-                queue.bytes -= bytes;
+            if let Some(event) = queue.pop() {
                 return Some(event);
             }
             queue = self.ready.wait(queue).unwrap_or_else(PoisonError::into_inner);
@@ -202,7 +258,7 @@ impl Reader<'_> {
         }
     }
 
-    /// Everything but the end of a reply goes to the second thread, in order.
+    /// Only cancellation takes priority over earlier audio.
     fn message(&mut self, raw: Vec<u8>) -> bool {
         let shared = self.shared;
         let settings = self.settings();
@@ -212,6 +268,9 @@ impl Reader<'_> {
             ClientDecision::Cancel => {
                 shared.cancel.store(true, SeqCst);
                 true
+            }
+            ClientDecision::Interrupt { response_id } => {
+                shared.push_interrupt(raw, response_id.as_deref()) || shared.refuse(QUEUE_FULL)
             }
             ClientDecision::VadAudio(pcm) => {
                 settings.is_none_or(|settings| self.detect(&settings, &pcm))
@@ -403,16 +462,17 @@ impl<'a> Model<'a> {
         self.table().audio_open.is_some_and(|audio_open| unsafe { audio_open(self.handle()) })
     }
 
-    fn voices(self) -> Result<Vec<String>, Failure> {
-        let list = set(self.table().voices)?;
-        let mut voices = Vec::new();
-        let mut add = |voice: &[u8]| {
-            voices.push(String::from_utf8_lossy(voice).into_owned());
+    /// What a function that lists names sends.
+    fn strings(self, list: Option<SimpleFn>) -> Result<Vec<String>, Failure> {
+        let list = set(list)?;
+        let mut strings = Vec::new();
+        let mut add = |string: &[u8]| {
+            strings.push(String::from_utf8_lossy(string).into_owned());
             true
         };
         // SAFETY: as the type says.
         callback::run(&mut add, |out| unsafe { list(self.handle(), out) })?;
-        Ok(voices)
+        Ok(strings)
     }
 }
 
@@ -466,6 +526,10 @@ impl Worker<'_> {
                     session.handle_vad_commit(&item, respond, interrupted, &mut self)
                 }
             };
+            let handled = handled.and_then(|start| {
+                session.report_consumed(&mut self)?;
+                Ok(start)
+            });
             match handled {
                 Ok(true) if !self.respond() => return,
                 Ok(_) => {}
@@ -488,10 +552,26 @@ impl Worker<'_> {
             shared.responding.store(false, SeqCst);
             return false;
         };
+        // A duplex append may have spent most of this unit in inference.
+        // Let the provider discard that output before Respond sends it.
+        if shared.session.is_duplex() {
+            lock(&shared.reply).clone_from(&response);
+            while let Some(raw) = shared.pending_interrupt() {
+                if shared.session.handle_client_event(&raw, false, self).is_err() {
+                    shared.responding.store(false, SeqCst);
+                    return false;
+                }
+                if !shared.session.has_response() {
+                    shared.responding.store(false, SeqCst);
+                    return true;
+                }
+            }
+        }
         let replying = Replying {
             shared,
             sent: AtomicBool::new(true),
             refused: AtomicBool::new(false),
+            invalid_id: AtomicBool::new(false),
             calls: Mutex::default(),
         };
         let events = GufoAudioReplyEvents {
@@ -519,33 +599,29 @@ impl Worker<'_> {
         if !replying.sent.load(SeqCst) || shared.socket.is_closed() {
             return false;
         }
+        if shared.session.report_consumed(self).is_err() {
+            return false;
+        }
         // The model saw a client that takes no more audio.
         let result = if replying.refused.load(SeqCst) {
             reply.cancelled = false;
             Err(Failure::Threw("std::bad_alloc".into()))
+        } else if replying.invalid_id.load(SeqCst) {
+            Err(Failure::Failed("invalid tool call identifier".into()))
         } else {
             result
         };
         let calls = std::mem::take(&mut *lock(&replying.calls));
-        let status = if result.is_err() {
-            "failed"
-        } else if reply.cancelled {
-            "cancelled"
-        } else if reply.incomplete {
-            "incomplete"
-        } else {
-            "completed"
+        let turn = match (shared.session.is_duplex(), reply.turn) {
+            (true, callback::GUFO_AUDIO_TURN_CONTINUES) => session::Turn::Continues,
+            (true, callback::GUFO_AUDIO_TURN_YIELDED) => {
+                shared.playing_until.store(shared.now(), SeqCst);
+                session::Turn::Yielded
+            }
+            _ => session::Turn::Ended,
         };
-        model.log_info(&format!(
-            "event=response_done response={response} status={status} audio_samples={} calls={} \
-             first_text_ms={:.6} first_audio_ms={:.6} total_ms={:.6}",
-            reply.audio_samples,
-            calls.len(),
-            reply.first_text_ms,
-            reply.first_audio_ms,
-            reply.total_ms,
-        ));
-        let outcome = ResponseOutcome {
+        let mut outcome = ResponseOutcome {
+            turn,
             ok: result.is_ok(),
             cancelled: reply.cancelled,
             incomplete: reply.incomplete,
@@ -554,6 +630,43 @@ impl Worker<'_> {
             calls,
             failure: result.err().map(reason).unwrap_or_default(),
         };
+        // Apply cancels that reached this unit before its status goes out, also
+        // when Respond already polled one: it is still queued and would
+        // otherwise count against the next reply.
+        if shared.session.is_duplex()
+            && outcome.ok
+            && !outcome.incomplete
+            && turn != session::Turn::Yielded
+        {
+            while let Some(raw) = shared.pending_interrupt() {
+                if shared.session.cancel_before_finish(&raw, self, &mut outcome).is_err() {
+                    return false;
+                }
+            }
+        }
+        let status = if !outcome.ok {
+            "failed"
+        } else if outcome.cancelled
+            || matches!(outcome.turn, session::Turn::Yielded | session::Turn::Interrupted)
+        {
+            "cancelled"
+        } else if reply.incomplete {
+            "incomplete"
+        } else if turn == session::Turn::Continues {
+            "in_progress"
+        } else {
+            "completed"
+        };
+        let event = if status == "in_progress" { "response_progress" } else { "response_done" };
+        model.log_info(&format!(
+            "event={event} response={response} status={status} audio_samples={} calls={} \
+             first_text_ms={:.6} first_audio_ms={:.6} total_ms={:.6}",
+            reply.audio_samples,
+            outcome.calls.len(),
+            reply.first_text_ms,
+            reply.first_audio_ms,
+            reply.total_ms,
+        ));
         shared.session.response_finish(&outcome, &mut |json| shared.send(json)).is_ok()
     }
 }
@@ -564,10 +677,94 @@ impl Host for Worker<'_> {
         self.shared.send(json)
     }
 
+    fn duplex_state(&self) -> session::DuplexState {
+        let Some(check) = self.model.table().duplex_state else {
+            return session::DuplexState::TurnBased;
+        };
+        // SAFETY: as `Model` says.
+        match unsafe { check(self.model.handle()) } {
+            callback::GUFO_AUDIO_LISTENING => session::DuplexState::Listening,
+            callback::GUFO_AUDIO_REPLY_READY => session::DuplexState::ReplyReady,
+            _ => session::DuplexState::TurnBased,
+        }
+    }
+
+    fn duplex_unit_samples(&self) -> usize {
+        let Some(size) = self.model.table().duplex_unit_samples else { return 0 };
+        // SAFETY: as `Model` says.
+        unsafe { size(self.model.handle()) }
+    }
+
+    fn interrupt(&mut self) -> Result<(), String> {
+        self.model
+            // SAFETY: as `Model` says.
+            .run(self.model.table().interrupt, |interrupt, conversation, out| unsafe {
+                interrupt(conversation, out)
+            })
+            .map_err(reason)?;
+        self.shared.playing_until.store(self.shared.now(), SeqCst);
+        Ok(())
+    }
+
+    fn item_features(&self) -> ItemFeatures {
+        let Some(read) = self.model.table().item_features else {
+            return ItemFeatures::default();
+        };
+        let mut features = GufoAudioItemFeatures::default();
+        // SAFETY: as `Model` says; `features` outlives the call.
+        unsafe { read(self.model.handle(), &raw mut features) };
+        ItemFeatures {
+            images: features.images,
+            system_messages: features.system_messages,
+            consumed: features.consumed,
+        }
+    }
+
+    fn add_item(&mut self, item: &Item) -> Result<(), String> {
+        let part = |part: &Part| match part {
+            Part::Text(text) => GufoAudioItemPart {
+                text: GufoServeBytes::new(text.as_bytes()),
+                image: GufoServeBytes::EMPTY,
+                detail: callback::GUFO_AUDIO_IMAGE_AUTO,
+            },
+            Part::Image { file, detail } => GufoAudioItemPart {
+                text: GufoServeBytes::EMPTY,
+                image: GufoServeBytes::new(file),
+                detail: match detail {
+                    ImageDetail::Auto => callback::GUFO_AUDIO_IMAGE_AUTO,
+                    ImageDetail::Low => callback::GUFO_AUDIO_IMAGE_LOW,
+                    ImageDetail::High => callback::GUFO_AUDIO_IMAGE_HIGH,
+                },
+            },
+        };
+        let parts: Vec<_> = item.parts.iter().map(part).collect();
+        let item = GufoAudioItem {
+            id: GufoServeBytes::new(item.id.as_bytes()),
+            role: match item.role {
+                Role::User => callback::GUFO_AUDIO_ITEM_USER,
+                Role::System => callback::GUFO_AUDIO_ITEM_SYSTEM,
+                Role::Tool => callback::GUFO_AUDIO_ITEM_TOOL,
+            },
+            call_id: GufoServeBytes::new(item.call_id.as_bytes()),
+            parts: parts.as_ptr(),
+            part_count: parts.len(),
+        };
+        self.model
+            // SAFETY: as `Model` says; the item and its parts outlive the call.
+            .run(self.model.table().add_item, |add, conversation, out| unsafe {
+                add(conversation, &raw const item, out)
+            })
+            .map_err(reason)
+    }
+
+    fn take_consumed_items(&mut self) -> Result<Vec<String>, String> {
+        self.model.strings(self.model.table().take_consumed_items).map_err(reason)
+    }
+
     fn configure(&mut self, settings: &Settings) -> Result<(), String> {
         let model = self.model;
         if !settings.voice.is_empty() {
-            let voices = model.voices().map_err(reason)?;
+            let voices = model.strings(model.table().voices).map_err(reason)?;
             if !voices.contains(&settings.voice) {
                 let known = if voices.is_empty() {
                     "not available: this model speaks its own voice".into()
@@ -645,16 +842,6 @@ impl Host for Worker<'_> {
         Ok(())
     }
 
-    fn add_user_text(&mut self, text: &str) -> Result<(), String> {
-        let text = GufoServeBytes::new(text.as_bytes());
-        self.model
-            // SAFETY: as `Model` says.
-            .run(self.model.table().add_user_text, |add, conversation, out| unsafe {
-                add(conversation, text, out)
-            })
-            .map_err(reason)
-    }
-
     fn add_tool_outputs(&mut self, outputs: &[String]) -> Result<(), String> {
         let outputs: Vec<_> =
             outputs.iter().map(|output| GufoServeBytes::new(output.as_bytes())).collect();
@@ -728,6 +915,7 @@ struct Replying<'a> {
     sent: AtomicBool,
     /// Memory for its audio was refused, which fails the reply.
     refused: AtomicBool,
+    invalid_id: AtomicBool,
     calls: Mutex<Vec<FunctionCall>>,
 }
 
@@ -804,14 +992,28 @@ unsafe extern "C" fn on_tool_call(
     call: *mut c_void,
     name: GufoServeBytes,
     arguments: GufoServeBytes,
+    call_id: GufoServeBytes,
 ) {
     guard_or((), || {
-        // SAFETY: as in `on_reasoning`, for both ranges.
-        let (replying, name, arguments) = unsafe {
-            (call.cast::<Replying>().as_ref()?, name.str_lossy()?, arguments.str_lossy()?)
+        // SAFETY: as in `on_reasoning`, for all three ranges.
+        let (replying, name, arguments, call_id) = unsafe {
+            (
+                call.cast::<Replying>().as_ref()?,
+                name.str_lossy()?,
+                arguments.str_lossy()?,
+                call_id.get()?,
+            )
         };
-        lock(&replying.calls)
-            .push(FunctionCall { name: name.into_owned(), arguments: arguments.into_owned() });
+        // A lossy conversion could make unrelated identifiers collide.
+        let Ok(call_id) = std::str::from_utf8(call_id) else {
+            replying.invalid_id.store(true, SeqCst);
+            return Some(());
+        };
+        lock(&replying.calls).push(FunctionCall {
+            name: name.into_owned(),
+            arguments: arguments.into_owned(),
+            call_id: call_id.into(),
+        });
         Some(())
     });
 }
@@ -850,6 +1052,8 @@ pub fn serve_conversation(
         std::thread::scope(|threads| {
             let _stop = Stop(shared);
             let worker = Worker { shared, model, service, turn: Vec::new(), committed: Vec::new() };
+            shared.session.configure_duplex(&worker);
+            shared.session.configure_items(&worker);
             let work = move || {
                 let finished = guard(false, move || {
                     worker.run();
@@ -884,6 +1088,20 @@ pub const VOICE_PAGE: &[u8] = include_bytes!("voice.html");
 mod tests {
     use super::*;
     use gufo_ffi::testing::refuse_nth;
+
+    #[test]
+    fn duplex_cancels_precede_queued_audio_and_share_its_byte_limit() {
+        let mut queue = Queue::default();
+        queue.events.push_back((Event::Audio(vec![3]), QUEUE_BYTES - 2));
+        queue.bytes = QUEUE_BYTES - 2;
+        assert!(queue.push_interrupt(vec![1]));
+        assert!(queue.push_interrupt(vec![2]));
+        assert!(!queue.push_interrupt(vec![4]));
+        assert_eq!(queue.pop_interrupt(), Some(vec![1]));
+        assert!(matches!(queue.pop(), Some(Event::Client(raw)) if raw == [2]));
+        assert!(matches!(queue.pop(), Some(Event::Audio(pcm)) if pcm == [3]));
+        assert_eq!(queue.bytes, 0);
+    }
 
     #[test]
     fn refused_memory_for_audio_is_no_silence() {

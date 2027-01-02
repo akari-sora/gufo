@@ -138,6 +138,39 @@ inline MtpVerification VerifyMtpProposal(
   });
 }
 
+/// Wide copy verification downloads compact candidates in pieces of at most
+/// seven rows. Keep each piece beyond the next download and advance the
+/// penalty history on a copy of the sampler.
+template<class Download>
+bool WideMtpCandidates(
+    std::span<std::span<const sampling::LogitCandidate>> output,
+    const sampling::SamplerState& sampler, std::span<const std::int32_t> drafts,
+    std::vector<std::vector<sampling::LogitCandidate>>& kept,
+    Download download) {
+  auto tentative = sampler.WithoutConstraint();
+  kept.resize(std::max(kept.size(), output.size()));
+  for (std::size_t first = 0; first < output.size(); first += 7) {
+    // Accepting the draft prefix can exhaust the reasoning budget. Leave
+    // the remaining rows to the complete-row path in FinishDecode.
+    if (tentative.ForcedToken()) {
+      for (auto& row : output.subspan(first))
+        row = {};
+      break;
+    }
+    const auto count = std::min<std::size_t>(7, output.size() - first);
+    auto piece = output.subspan(first, count);
+    if (!download(first, piece, tentative, drafts.subspan(first, count)))
+      return false;
+    for (std::size_t i = 0; i < count; ++i) {
+      auto& row = kept[first + i];
+      row.assign(piece[i].begin(), piece[i].end());
+      piece[i] = row;
+      tentative.Accept(static_cast<sampling::TokenId>(drafts[first + i]));
+    }
+  }
+  return true;
+}
+
 struct BlockVerification {
   std::size_t accepted{0};  ///< leading proposals kept (tau)
   /// The correction after a partial block; absent when the whole block is

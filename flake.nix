@@ -225,6 +225,8 @@
               "src"
               "tests"
               "tools"
+              # Installed with gufo.
+              "licenses"
             ];
             files = [
               ".clang-format"
@@ -238,6 +240,9 @@
               "docs/internal/releasing.md"
               "docs/models/README.md"
               "README.md"
+              "LICENSE"
+              "NOTICE"
+              "THIRD_PARTY_NOTICES.md"
               "tools/prof/prof.py"
               "tools/bench/speculative-corpus.py"
             ];
@@ -514,7 +519,7 @@
           '';
 
           cacheWorkflowsCheck = pkgsSys.runCommand "check-cache-workflows" {
-            nativeBuildInputs = [ pkgsSys.python3 ];
+            nativeBuildInputs = [ pkgsSys.python3 pkgsSys.jq ];
             src = self;
           } ''
             cd "$src"
@@ -664,6 +669,9 @@
           '' + pkgsSys.lib.optionalString (!compileOnly && !sanitizer) ''
             ../lock-build/gufo diagnose --section extensions --json
             ../lock-build/gufo --version | grep -Fx 'Extension selection: lock'
+            # Building gufo alone is enough to install it.
+            cmake --install ../lock-build --prefix "$PWD/../lock-install" >/dev/null
+            test -s ../lock-install/share/bash-completion/completions/gufo
           '' + ''
 
             if [[ -n "$ccache_launcher" ]]; then

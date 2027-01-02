@@ -414,6 +414,7 @@ add_subdirectory(src/runtime/mem)
 
 if (ENGINE_ENABLE_HIP)
   add_library(gufo_mem_hip STATIC src/runtime/hip/address_space.cpp
+    src/runtime/hip/device_memory.cpp
     src/runtime/hip/state_page_pool.cpp
     src/runtime/hip/state_lendable_range.cpp src/runtime/hip/state_region.cpp
     src/runtime/hip/state_shared_page.cpp src/runtime/hip/scratch_arena.cpp
@@ -537,6 +538,10 @@ endif()
 target_compile_definitions(gufo_diagnostics PRIVATE
   GUFO_REVISION="${GUFO_REVISION}"
   GUFO_CXX_COMPILER="${GUFO_CXX_COMPILER}")
+# The queue census leaves out GPUs the build has no kernels for.
+string(REPLACE ";" "," gufo_hip_targets "${CMAKE_HIP_ARCHITECTURES}")
+set_property(SOURCE src/runtime/diagnostics/gpu_queues.cpp APPEND PROPERTY
+  COMPILE_DEFINITIONS GUFO_HIP_TARGETS="${gufo_hip_targets}")
 
 if (ENGINE_ENABLE_HIP)
   target_sources(gufo_diagnostics PRIVATE
@@ -895,6 +900,11 @@ if (WIN32)
   target_sources(gufo PRIVATE src/platform/os/windows.manifest)
 endif()
 
+# Installing gufo installs its shell completions, so building it writes them.
+if (TARGET gufo_completions)
+  add_dependencies(gufo gufo_completions)
+endif()
+
 if (NOT WIN32)
   add_custom_target(gufo-server ALL
     COMMAND ${CMAKE_COMMAND} -E create_symlink $<TARGET_FILE_NAME:gufo> ${CMAKE_CURRENT_BINARY_DIR}/gufo-server
@@ -1086,6 +1096,12 @@ function(gufo_loom_register_tests)
   target_link_libraries(loom_image_wait_test PRIVATE gufo_loom)
   add_test(NAME loom_image_wait_test COMMAND loom_image_wait_test)
   set_tests_properties(loom_image_wait_test PROPERTIES
+    LABELS "cpu;models;loom")
+
+  add_executable(loom_media_input_test ${root}/tests/media_input_test.cpp)
+  target_link_libraries(loom_media_input_test PRIVATE gufo_loom)
+  add_test(NAME loom_media_input_test COMMAND loom_media_input_test)
+  set_tests_properties(loom_media_input_test PROPERTIES
     LABELS "cpu;models;loom")
 
   # The test compiles the runner itself (its types are file-local) and takes
@@ -1585,6 +1601,19 @@ endfunction()
   add_test(NAME late_cancellation_test COMMAND late_cancellation_test)
   set_tests_properties(late_cancellation_test PROPERTIES
     LABELS "cpu;server;audio" TIMEOUT 30)
+
+  add_executable(voice_duplex_test
+    tests/serving/audio/voice_duplex_test.cpp)
+  target_link_libraries(voice_duplex_test PRIVATE gufo_test_text)
+  add_test(NAME voice_duplex_test COMMAND voice_duplex_test)
+  set_tests_properties(voice_duplex_test PROPERTIES
+    LABELS "cpu;server;audio" TIMEOUT 30)
+
+  gufo_add_test(voice_items_test DISCOVER
+    SOURCES tests/serving/audio/voice_items_test.cpp
+    LIBS gufo_test_text
+    LABELS cpu server audio
+    TIMEOUT 30)
 
   add_executable(voice_clear_desync_test
     tests/serving/audio/voice_clear_desync_test.cpp)

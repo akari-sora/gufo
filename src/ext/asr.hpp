@@ -184,9 +184,21 @@ public:
     /// context when it ends (an out-of-band reply), with its instructions.
     bool out_of_band{false};
   };
+  /// A conversation remains either turn-based or continuous for its lifetime.
+  enum class DuplexState { kTurnBased, kListening, kReplyReady };
+  /// A continuous reply can span multiple Respond calls. On yield the
+  /// client discards all queued speech, so return it with an empty reply
+  /// when the user takes the floor after kEnded but before playback ends.
+  enum class Turn { kEnded, kContinues, kYielded };
   struct ToolCall {
     std::string name;
     std::string arguments;  ///< JSON object
+    /// Optional duplex identifier returned to AddToolOutput. Use a unique
+    /// UTF-8 string of at most 64 bytes with no NUL, or leave empty for a
+    /// host-assigned ID. That ID is not reported back, so set one whenever
+    /// two calls can be pending. Turn-based results carry no ID and arrive
+    /// in the order the client sent them.
+    std::string call_id{};
   };
   struct Reply {
     std::string reasoning, text;
@@ -196,6 +208,9 @@ public:
     /// Ended by the output budget or the context, not by the model.
     bool incomplete{false};
     double first_text_ms{-1}, first_audio_ms{-1}, total_ms{};
+    /// Continuous only. Return kContinues for a non-final unit, kEnded for
+    /// normal completion or kYielded to stop playback on interruption.
+    Turn turn{Turn::kEnded};
   };
   /// Valid until Respond returns; `cancelled` is a CancellationCheck.
   struct Callbacks {
@@ -203,6 +218,38 @@ public:
     /// 24 kHz mono samples.
     std::function<bool(std::span<const float>)> on_audio;
     std::function<bool()> cancelled;
+  };
+  /// What the conversation takes and reports beyond user text and tool
+  /// results. Constant for its lifetime. Clients see all three when at least
+  /// one is true.
+  struct ItemFeatures {
+    /// AddItem takes pictures in user messages.
+    bool images{false};
+    /// A system item is a message at that point of the conversation. Without
+    /// this it joins Settings::instructions, through Configure.
+    bool system_messages{false};
+    /// TakeConsumedItems reports the items the model has read.
+    bool consumed{false};
+  };
+  enum class ImageDetail { kAuto, kLow, kHigh };
+  struct ItemPart {
+    std::string text;
+    /// An encoded PNG, JPEG or WebP file, not yet decoded or checked. Empty
+    /// for text.
+    std::vector<std::uint8_t> image{};
+    /// How closely to look at the picture, in the model's own terms. kAuto is
+    /// the provider's default.
+    ImageDetail detail{ImageDetail::kAuto};
+  };
+  struct Item {
+    enum class Role { kUser, kSystem, kTool };
+    /// At most 64 bytes. With `consumed`, no two unread items share one.
+    std::string id;
+    Role role{Role::kUser};
+    /// Of a tool result: the ToolCall::call_id it answers.
+    std::string call_id{};
+    /// In the client's order. A tool result is one text part.
+    std::vector<ItemPart> parts{};
   };
   virtual ~VoiceConversation() = default;
   /// Applies to the next turn; instructions and tools rebuild the context.
@@ -238,6 +285,68 @@ public:
     *error = "this conversation cannot delete items";
     return false;
   }
+  /// Turn-based conversations keep client or VAD boundaries. Continuous
+  /// conversations consume silence too, without CommitAudio. After each
+  /// append, kReplyReady requests Respond, even for an empty final unit.
+  [[nodiscard]] virtual DuplexState duplex_state() const noexcept {
+    return DuplexState::kTurnBased;
+  }
+  /// Constant unit length in 24 kHz mono samples, or zero when unspecified.
+  /// Accept any append up to this size. Refusing one ends the open reply.
+  [[nodiscard]] virtual std::size_t duplex_unit_samples() const noexcept {
+    return 0;
+  }
+  /// Stop the continuous reply and discard any ready output. Serialized
+  /// with AppendAudio and Respond, including after inference. Preserve any
+  /// partial input for the next append. Continuous providers implement
+  /// this. It can run with no reply open or after a cancelled Respond.
+  /// Keep calls that a Respond returned without `cancelled` or
+  /// `incomplete`: the client still receives them and can answer.
+  virtual bool Interrupt(std::string* error) {
+    *error = "this conversation cannot be interrupted";
+    return false;
+  }
+  /// One continuous tool result. Calls may finish out of order while audio
+  /// keeps arriving. Borrowed strings are valid only during this call.
+  virtual bool AddToolOutput(std::string_view /*call_id*/,
+                             std::string_view /*output*/, std::string* error) {
+    *error = "this conversation cannot accept duplex tool results";
+    return false;
+  }
+  [[nodiscard]] virtual ItemFeatures item_features() const noexcept {
+    return {};
+  }
+  /// A user message, a system message, or one continuous tool result.
+  /// Turn-based tool results arrive through AddToolOutputs, and spoken
+  /// messages as audio. This is the only place to refuse an item, so check
+  /// all of it here, including whether there is room. The client gets the
+  /// error and can send the item again. An accepted item waits until the model
+  /// reads it: Interrupt and ClearAudio do not drop it. The default forwards
+  /// text to AddUserText or AddToolOutput and refuses everything else.
+  virtual bool AddItem(const Item& item, std::string* error) {
+    std::string text;
+    for (const auto& part : item.parts) {
+      if (!part.image.empty()) {
+        *error = "this conversation cannot accept pictures";
+        return false;
+      }
+      text += part.text;
+    }
+    switch (item.role) {
+      case Item::Role::kUser:
+        return AddUserText(text, error);
+      case Item::Role::kTool:
+        return AddToolOutput(item.call_id, text, error);
+      case Item::Role::kSystem:
+        break;
+    }
+    *error = "this conversation cannot accept system messages";
+    return false;
+  }
+  /// IDs of items AddItem accepted that are now in the context as a whole,
+  /// also when the model stays silent. Report each once. Gufo asks after every
+  /// call that can read items, and before it starts a reply.
+  virtual std::vector<std::string> TakeConsumedItems() { return {}; }
 };
 
 /// Abstract capability runner for speech recognition models.
