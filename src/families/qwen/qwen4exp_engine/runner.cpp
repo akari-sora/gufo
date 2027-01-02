@@ -1044,8 +1044,23 @@ public:
     // sessions share demand-mapped K/V, keep the widest width that shares from
     // `full_sessions` alone before falling back to one that dips into the
     // remainder for a single full context. Pinned logit rows give way first.
-    const auto rows = SelectSessionRows(rocm::Executor::kWideRows,
-                                        rocm::Executor::kMaxFrontierRows, fit);
+    // The buffers of a copy read come before the widths, as it verifies far
+    // more rows at once, but they must not cost admission either.
+    const auto select = [&](std::uint32_t read, SessionRows* rows) {
+      model_->LimitReadRows(read);
+      *rows = SelectSessionRows(rocm::Executor::kWideRows,
+                                rocm::Executor::kMaxFrontierRows, fit);
+      return fit(rows->frontier, rows->copy);
+    };
+    SessionRows rows, reading;
+    const auto base = select(0, &rows);
+    const auto with = select(rocm::Executor::kReadRows, &reading);
+    if (with.fit.kind == base.fit.kind &&
+        with.fit.full_sessions == base.fit.full_sessions &&
+        with.from_held == base.from_held)
+      rows = reading;
+    else
+      model_->LimitReadRows(0);
     model_->LimitFrontierRows(rows.frontier);
     model_->LimitCopyRows(rows.copy);
   }
