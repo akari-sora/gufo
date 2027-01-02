@@ -24,7 +24,9 @@ Build [from source](source.md), with `-DCMAKE_HIP_ARCHITECTURES=gfx1103`.
 
 ## Measured
 
-Ryzen Z1 Extreme, 32 GB LPDDR5X-7500, kernel 7.2, ROCm 10.1, Qwen4-35B-A3B Q4_K_M with a DFlash2 drafter, one user, real text, new for
+A modified ROG Ally (2023): Ryzen Z1 Extreme, memory exchanged for 32 GB LPDDR5X-7500
+([sold with 16 GB LPDDR5-6400](https://rog.asus.com/us/gaming-handhelds/rog-ally/rog-ally-2023/spec), which cannot hold this model), liquid metal
+under the cooler. Writing waits for the memory, so a machine with slower memory writes more slowly. Kernel 7.2, ROCm 10.1, Qwen4-35B-A3B Q4_K_M with a DFlash2 drafter, one user, real text, new for
 every run, timed by the client over HTTP, January 2027. Tokens per second:
 
 | Power | Reading 2K | Reading 8K | Writing code | Writing English |
