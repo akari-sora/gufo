@@ -1055,14 +1055,16 @@ public:
     SessionRows rows, reading;
     const auto base = select(0, &rows);
     const auto with = select(rocm::Executor::kReadRows, &reading);
-    if (with.fit.kind == base.fit.kind &&
-        with.fit.full_sessions == base.fit.full_sessions &&
-        with.from_held == base.from_held)
+    const bool fits = with.fit.kind == base.fit.kind &&
+                      with.fit.full_sessions == base.fit.full_sessions &&
+                      with.from_held == base.from_held;
+    if (fits)
       rows = reading;
     else
       model_->LimitReadRows(0);
     model_->LimitFrontierRows(rows.frontier);
     model_->LimitCopyRows(rows.copy);
+    model_->LogCopyReads(fits);
   }
 
 private:

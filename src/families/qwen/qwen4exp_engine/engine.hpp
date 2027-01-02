@@ -255,6 +255,9 @@ public:
   void LimitCopyRows(std::uint32_t rows) noexcept;
   /// Caps reads of copied tokens (Executor::LimitReadRows), likewise.
   void LimitReadRows(std::uint32_t rows) noexcept;
+  /// Logs whether long copies are read as a prompt and what that reserves;
+  /// `fits` is FitCopyRows' verdict.
+  void LogCopyReads(bool fits) const;
   /// Caps the pinned logit rows (Executor::LimitFrontierRows), likewise.
   void LimitFrontierRows(std::uint32_t rows) noexcept;
   [[nodiscard]] std::uint32_t MaxCopyRows() const noexcept;

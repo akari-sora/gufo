@@ -126,7 +126,7 @@ need the whole shared scratch, so none runs between two layers of another
 request's prompt, and batched cycles and seeded sampled requests keep their
 width. All sessions share their buffers, which `FitCopyRows` reserves only if
 that costs no session: the recurrent state once more and 512 input rows per
-recurrent layer, about 220 MiB for 35B-A3B.
+recurrent layer, 208 MiB for 35B-A3B.
 
 The official template defaults to thinking on, `xhigh` effort and preserving
 prior reasoning. Use the [reasoning controls](../../../server/text.md#reasoning)

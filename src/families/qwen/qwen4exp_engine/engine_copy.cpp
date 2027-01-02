@@ -9,11 +9,24 @@
 #include "src/families/qwen/qwen4exp_engine/engine.hpp"
 #include "src/families/qwen/qwen4exp_engine/rocm/executor.hpp"
 #include "src/families/qwen/qwen4exp_engine/screened_row.hpp"
+#include "src/runtime/logging/logging.hpp"
 
 namespace gufo::models::qwen4exp {
 
 void Model::LimitReadRows(std::uint32_t rows) noexcept {
   executor_->LimitReadRows(rows);
+}
+
+void Model::LogCopyReads(bool fits) const {
+  const auto rows = executor_->max_read_rows();
+  std::string line = "event=copy_reads state=";
+  if (rows != 0)
+    line += "on rows=" + std::to_string(rows) +
+            " device_bytes=" + std::to_string(executor_->CopyReadBytes());
+  else
+    line += fits ? "off reason=no_dflash2_or_screened_head"
+                 : "off reason=would_cost_a_session";
+  server::Logger::Info("loader", line);
 }
 
 void Session::ResetCopies() {
