@@ -1055,9 +1055,7 @@ public:
     SessionRows rows, reading;
     const auto base = select(0, &rows);
     const auto with = select(rocm::Executor::kReadRows, &reading);
-    const bool fits = with.fit.kind == base.fit.kind &&
-                      with.fit.full_sessions == base.fit.full_sessions &&
-                      with.from_held == base.from_held;
+    const bool fits = SameAdmission(with, base);
     if (fits)
       rows = reading;
     else
